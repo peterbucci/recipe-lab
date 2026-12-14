@@ -197,16 +197,8 @@ class _CandidateDetailSession:
 def test_candidate_detail_reload_revalidates_current_only_for_ranked_candidates() -> None:
     session = _CandidateDetailSession()
 
-    repository._load_candidate_details(
-        cast(Session, session),
-        (FIRST_ID,),
-        require_current=True,
-    )
-    repository._load_candidate_details(
-        cast(Session, session),
-        (SECOND_ID,),
-        require_current=False,
-    )
+    repository._load_candidate_details(cast(Session, session), (FIRST_ID,))
+    repository._load_historical_sources(cast(Session, session), (SECOND_ID,))
 
     ranked_sql = _literal_sql(session.statements[0])
     historical_source_sql = _literal_sql(session.statements[1])

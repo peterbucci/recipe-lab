@@ -7,8 +7,10 @@ from sqlalchemy import Numeric, case, distinct, exists, func, select
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.orm import Session, selectinload
 
+from app.catalog_names import normalize_catalog_name
 from app.core.config import settings
 from app.models import (
+    Ingredient,
     PreferenceEvent,
     RecipeIngredient,
     RecipeRating,
@@ -20,6 +22,7 @@ from app.repositories.recipes import current_recipe_version_filter, recipe_card_
 from app.services.recommendation_scoring import (
     MAX_RECOMMENDATIONS,
     BaselineNormalization,
+    BaselineSource,
     QualitativeIngredientMeasure,
     RecommendationIngredientMeasure,
 )
@@ -29,6 +32,23 @@ MAX_RECOMMENDATION_CANDIDATES = settings.research.recommendation_max_candidates
 MAX_RECOMMENDATION_PROFILE_RECORDS = settings.research.recommendation_max_profile_records
 _PERSONALIZED_LANE_DIVISOR = 2
 _ZERO = Decimal(0)
+# Only canonical catalog entries affect the explanation filter. The baseline
+# similarity calculation still compares every ingredient by ID.
+_STAPLE_NAMES = frozenset(
+    {
+        "water",
+        "salt",
+        "table salt",
+        "sea salt",
+        "kosher salt",
+        "black pepper",
+        "pepper",
+        "oil",
+        "olive oil",
+        "neutral oil",
+        "vegetable oil",
+    }
+)
 
 
 def recommendation_ingredient_measure(item: RecipeIngredient) -> RecommendationIngredientMeasure:
@@ -91,6 +111,8 @@ class RecommendationUserEvent:
 @dataclass(frozen=True, slots=True)
 class RecommendationData:
     candidates: tuple[RecommendationCandidateData, ...]
+    historical_sources: tuple[BaselineSource, ...]
+    staple_ingredient_ids: frozenset[UUID]
     saved_recipe_version_ids: frozenset[UUID]
     ratings: tuple[RecommendationUserRating, ...]
     events: tuple[RecommendationUserEvent, ...]
@@ -441,18 +463,10 @@ def _load_shortlist(
 def _load_candidate_details(
     session: Session,
     recipe_version_ids: tuple[UUID, ...],
-    *,
-    require_current: bool,
 ) -> tuple[RecommendationCandidateData, ...]:
     if not recipe_version_ids:
         return ()
     rating_aggregates, save_aggregates, event_aggregates = _aggregate_subqueries()
-    filters: list[Any] = [
-        RecipeVersion.id.in_(recipe_version_ids),
-        publicly_readable_recipe_version_filter(),
-    ]
-    if require_current:
-        filters.append(current_recipe_version_filter())
     statement = (
         select(
             RecipeVersion,
@@ -474,7 +488,11 @@ def _load_candidate_details(
             event_aggregates,
             event_aggregates.c.recipe_version_id == RecipeVersion.id,
         )
-        .where(*filters)
+        .where(
+            RecipeVersion.id.in_(recipe_version_ids),
+            publicly_readable_recipe_version_filter(),
+            current_recipe_version_filter(),
+        )
         .options(
             *recipe_card_load_options(),
             selectinload(RecipeVersion.ingredients),
@@ -504,6 +522,56 @@ def _load_candidate_details(
     )
 
 
+def _load_historical_sources(
+    session: Session, recipe_version_ids: tuple[UUID, ...]
+) -> tuple[tuple[BaselineSource, ...], frozenset[UUID]]:
+    """Load only the ingredient sets for readable history, without card or popularity data."""
+
+    if not recipe_version_ids:
+        return (), frozenset()
+    statement = (
+        select(RecipeVersion.id, Ingredient.id, Ingredient.canonical_name)
+        .outerjoin(RecipeIngredient, RecipeIngredient.recipe_version_id == RecipeVersion.id)
+        .outerjoin(Ingredient, Ingredient.id == RecipeIngredient.ingredient_id)
+        .where(
+            RecipeVersion.id.in_(recipe_version_ids),
+            publicly_readable_recipe_version_filter(),
+        )
+    )
+    ingredients: dict[UUID, set[UUID]] = {}
+    staples: set[UUID] = set()
+    for version_id, ingredient_id, canonical_name in session.execute(statement):
+        ids = ingredients.setdefault(version_id, set())
+        if ingredient_id is not None:
+            ids.add(ingredient_id)
+            if normalize_catalog_name(canonical_name) in _STAPLE_NAMES:
+                staples.add(ingredient_id)
+    sources = tuple(
+        BaselineSource(version_id, frozenset(ingredients[version_id]))
+        for version_id in recipe_version_ids
+        if version_id in ingredients
+    )
+    return sources, frozenset(staples)
+
+
+def current_public_recommendation_ids(
+    session: Session, recipe_version_ids: tuple[UUID, ...]
+) -> frozenset[UUID]:
+    """Recheck exact ranked editions together, never substituting a newer or older one."""
+
+    if not recipe_version_ids:
+        return frozenset()
+    return frozenset(
+        session.scalars(
+            select(RecipeVersion.id).where(
+                RecipeVersion.id.in_(recipe_version_ids),
+                publicly_readable_recipe_version_filter(),
+                current_recipe_version_filter(),
+            )
+        )
+    )
+
+
 def load_recommendation_data(
     session: Session,
     user_id: UUID | None,
@@ -528,24 +596,12 @@ def load_recommendation_data(
         source_recipe_version_ids=source_recipe_version_ids,
         capacity=candidate_capacity,
     )
-    current_candidates = _load_candidate_details(
-        session,
-        shortlist_ids,
-        require_current=True,
-    )
-    current_candidate_ids = {item.recipe.id for item in current_candidates}
-    historical_source_ids = tuple(
-        recipe_version_id
-        for recipe_version_id in source_recipe_version_ids
-        if recipe_version_id not in current_candidate_ids
-    )
-    historical_sources = _load_candidate_details(
-        session,
-        historical_source_ids,
-        require_current=False,
-    )
+    current_candidates = _load_candidate_details(session, shortlist_ids)
+    historical_sources, staples = _load_historical_sources(session, source_recipe_version_ids)
     return RecommendationData(
-        candidates=(*current_candidates, *historical_sources),
+        candidates=current_candidates,
+        historical_sources=historical_sources,
+        staple_ingredient_ids=staples,
         saved_recipe_version_ids=frozenset(profile.saved_recipe_version_ids),
         ratings=profile.ratings,
         events=profile.events,

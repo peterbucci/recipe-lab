@@ -1,6 +1,7 @@
 import json
 import re
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -25,6 +26,7 @@ from app.models import (
 from app.repositories import recommendations as recommendation_repository
 from app.repositories.recommendations import load_recommendation_data
 from app.seeds.identifiers import seed_uuid
+from app.services.recommendations import recommend_recipe_versions
 from tests.application import application_with_database
 from tests.member_session import (
     MemberCredentials,
@@ -318,7 +320,8 @@ def test_cold_start_is_stable_bounded_and_uses_the_published_weights(
             assert set(recipe["parent"]["author"]) == {"id", "handle", "display_name"}
         assert SIX_DECIMAL_PATTERN.fullmatch(item["score"])
         assert item["score"] == "0.275000"
-        assert 1 <= len(item["reason"]) <= 200
+        assert set(item) == {"recipe", "score", "components", "reason"}
+        assert item["reason"] == "A deterministic cold-start pick from the Recipe Lab catalog."
         components = _json_object(item["components"])
         assert components == {
             "quality": "0.500000",
@@ -442,7 +445,28 @@ def test_active_save_personalizes_by_canonical_ingredient_similarity(
     assert pecan["components"]["ingredient_similarity"] == "0.800000"
     assert orange["score"] == "0.455909"
     assert orange["components"]["ingredient_similarity"] == "0.727273"
-    assert "you saved" in pecan["reason"].casefold()
+    assert set(pecan) == {"recipe", "score", "components", "reason"}
+    assert pecan["reason"] == "Similar ingredients to a recipe you saved."
+    assert pecan["recipe"]["relation_kind"] == "adaptation"
+    assert pecan["recipe"]["parent_version_id"] == str(CARROT_ROOT_ID)
+
+
+def test_olive_oil_overlap_alone_does_not_support_a_member_recommendation(
+    seeded_api_engine: Engine,
+) -> None:
+    with Session(bind=seeded_api_engine) as session:
+        session.add(RecipeSave(user_id=MEMBER_USER_ID, recipe_version_id=PASTA_ROOT_ID))
+        session.flush()
+        preview = recommend_recipe_versions(session, MEMBER_USER_ID, 50)
+        oil_only = next(item for item in preview.items if item.recipe.id == TUNA_SALAD_ID)
+        assert oil_only.ingredient_overlap_count == 1
+        assert oil_only.ingredient_similarity > 0
+        assert oil_only.reason_code is None
+
+        member = recommend_recipe_versions(session, MEMBER_USER_ID, 50, personal_only=True)
+        assert member.items
+        assert all(item.reason_code == "similar_saved" for item in member.items)
+        assert TUNA_SALAD_ID not in {item.recipe.id for item in member.items}
 
 
 def test_stale_save_and_rating_events_do_not_become_positive_profile_sources(
@@ -589,6 +613,40 @@ def test_missing_session_member_falls_back_to_public_cold_start(
     response = recommendation_client.get("/api/recommendations")
     assert response.status_code == 200
     assert _json_object(response.json())["personalized"] is False
+
+
+@pytest.mark.parametrize(("profile_cap", "retained"), [(1, 1), (3, 2)])
+def test_history_shares_the_candidate_budget_and_overflowed_saves_stay_excluded(
+    seeded_api_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    profile_cap: int,
+    retained: int,
+) -> None:
+    monkeypatch.setattr(recommendation_repository, "MAX_RECOMMENDATION_CANDIDATES", 6)
+    monkeypatch.setattr(recommendation_repository, "MAX_RECOMMENDATIONS", 4)
+    monkeypatch.setattr(
+        recommendation_repository, "MAX_RECOMMENDATION_PROFILE_RECORDS", profile_cap
+    )
+    newest_first = (CARROT_ROOT_ID, PASTA_ROOT_ID, TUNA_SALAD_ID)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    with Session(bind=seeded_api_engine) as session:
+        session.add_all(
+            RecipeSave(
+                user_id=MEMBER_USER_ID,
+                recipe_version_id=version_id,
+                created_at=now - timedelta(minutes=index),
+            )
+            for index, version_id in enumerate(newest_first)
+        )
+        session.flush()
+        data = load_recommendation_data(session, MEMBER_USER_ID)
+        assert data.saved_recipe_version_ids == frozenset(newest_first[:retained])
+        assert {s.recipe_version_id for s in data.historical_sources} == set(
+            newest_first[:retained]
+        )
+        candidate_ids = {item.recipe.id for item in data.candidates}
+        assert len(candidate_ids) == 6 - retained
+        assert candidate_ids.isdisjoint(newest_first)
 
 
 def test_catalog_over_in_memory_bound_uses_a_deterministic_database_shortlist(

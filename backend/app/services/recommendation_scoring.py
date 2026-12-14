@@ -20,6 +20,9 @@ _ONE = Decimal(1)
 _FOUR = Decimal(4)
 
 type RecommendationSourceKind = Literal["save", "rating", "fork", "view"]
+type RecommendationReasonCode = Literal[
+    "similar_saved", "similar_rated", "similar_adapted", "similar_viewed"
+]
 type IngredientMeasureKind = Literal["exact", "range", "qualitative"]
 type QualitativeIngredientMeasure = Literal["to_taste", "as_needed", "unspecified"]
 
@@ -29,11 +32,11 @@ _SOURCE_KIND_ORDER: dict[RecommendationSourceKind, int] = {
     "fork": 2,
     "view": 3,
 }
-_PERSONAL_REASONS: dict[RecommendationSourceKind, str] = {
-    "save": "Similar ingredients to a recipe you saved.",
-    "rating": "Similar ingredients to a recipe you rated highly.",
-    "fork": "Similar ingredients to a recipe you adapted.",
-    "view": "Similar ingredients to a recipe you viewed.",
+_PERSONAL_REASONS: dict[RecommendationSourceKind, tuple[RecommendationReasonCode, str]] = {
+    "save": ("similar_saved", "Similar ingredients to a recipe you saved."),
+    "rating": ("similar_rated", "Similar ingredients to a recipe you rated highly."),
+    "fork": ("similar_adapted", "Similar ingredients to a recipe you adapted."),
+    "view": ("similar_viewed", "Similar ingredients to a recipe you viewed."),
 }
 _GLOBAL_QUALITY_REASON = "Current ratings informed this baseline pick."
 _GLOBAL_SAVE_REASON = "Active saves support this baseline pick."
@@ -135,12 +138,22 @@ class BaselineProfileEvent:
 
 
 @dataclass(frozen=True, slots=True)
+class BaselineSource:
+    """An exact past edition used only as ingredient evidence."""
+
+    recipe_version_id: UUID
+    ingredient_ids: frozenset[UUID]
+
+
+@dataclass(frozen=True, slots=True)
 class BaselineScoringInput:
     candidates: tuple[BaselineCandidate, ...]
     saved_recipe_version_ids: frozenset[UUID]
     ratings: tuple[BaselineProfileRating, ...]
     events: tuple[BaselineProfileEvent, ...]
     normalization: "BaselineNormalization | None" = None
+    historical_sources: tuple[BaselineSource, ...] = ()
+    staple_ingredient_ids: frozenset[UUID] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +182,7 @@ class BaselineScoredItem:
     strongest_source_kind: RecommendationSourceKind | None
     ingredient_overlap_count: int
     reason: str
+    reason_code: RecommendationReasonCode | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -344,6 +358,8 @@ def _global_reason(
 def score_baseline_recommendations(
     data: BaselineScoringInput,
     limit: int,
+    *,
+    personal_only: bool = False,
 ) -> BaselineScoringResult:
     """Rank baseline-v1 recommendations from an immutable, database-free snapshot."""
 
@@ -356,9 +372,14 @@ def score_baseline_recommendations(
         for candidate in data.candidates
         if candidate.recipe_version_id not in excluded_ids
     )
+    # Offline snapshots also carry interacted versions in their catalog. Only
+    # the scoring context may include both kinds of records, never the output.
     ingredients_by_recipe = {
         candidate.recipe_version_id: candidate.ingredient_ids for candidate in data.candidates
     }
+    ingredients_by_recipe.update(
+        (source.recipe_version_id, source.ingredient_ids) for source in data.historical_sources
+    )
     sources_by_id = _positive_sources(data)
     usable_sources = tuple(
         source
@@ -404,8 +425,9 @@ def score_baseline_recommendations(
             + FORK_POPULARITY_WEIGHT * fork_popularity
             + VIEW_POPULARITY_WEIGHT * view_popularity
         )
+        candidate_ingredients = ingredients_by_recipe[candidate.recipe_version_id]
         best_match = _best_ingredient_match(
-            candidate.ingredient_ids,
+            candidate_ingredients,
             usable_sources,
             ingredients_by_recipe,
         )
@@ -417,17 +439,26 @@ def score_baseline_recommendations(
             else global_score
         )
         strongest_source_kind = best_match.source.kind if best_match is not None else None
-        reason = (
-            _PERSONAL_REASONS[strongest_source_kind]
-            if strongest_source_kind is not None
-            else _global_reason(
+        reason_code: RecommendationReasonCode | None = None
+        if best_match is not None:
+            code, reason = _PERSONAL_REASONS[best_match.source.kind]
+            # Preserve the preview's v1 score and wording. Only make a member
+            # claim if the winning source shares more than pantry staples.
+            overlap = (
+                candidate_ingredients & ingredients_by_recipe[best_match.source.recipe_version_id]
+            )
+            if not overlap.issubset(data.staple_ingredient_ids):
+                reason_code = code
+        else:
+            reason = _global_reason(
                 candidate=candidate,
                 quality=quality,
                 save_popularity=save_popularity,
                 fork_popularity=fork_popularity,
                 view_popularity=view_popularity,
             )
-        )
+        if personal_only and reason_code is None:
+            continue
         items.append(
             (
                 candidate,
@@ -449,6 +480,7 @@ def score_baseline_recommendations(
                         best_match.overlap_count if best_match is not None else 0
                     ),
                     reason=reason,
+                    reason_code=reason_code,
                 ),
             )
         )

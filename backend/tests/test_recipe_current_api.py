@@ -16,6 +16,7 @@ from app.models import (
     Recipe,
     RecipeEdition,
     RecipeLineage,
+    RecipeRating,
     RecipeSave,
     RecipeVersion,
     RecipeVersionPublication,
@@ -25,6 +26,14 @@ from app.repositories.recipe_diffs import RecipeVersionDiffIdentity
 from app.repositories.recipes import (
     get_public_recipe_history,
     list_public_current_recipe_versions_in_order,
+)
+from app.repositories.recommendations import load_recommendation_data
+from app.services import recommendations
+from app.services.recipe_visibility import set_authored_recipe_visibility
+from app.services.recommendation_scoring import (
+    BaselineScoringInput,
+    BaselineScoringResult,
+    score_baseline_recommendations,
 )
 from tests.application import application_with_database
 from tests.conftest import make_alembic_config
@@ -931,6 +940,77 @@ def test_community_and_recommendations_exclude_superseded_exact_versions(
         assert str(ADAPTATION_CURRENT_VERSION_ID) in ids
         assert str(FIRST_VERSION_ID) not in ids
         assert str(ADAPTATION_VERSION_ID) not in ids
+
+
+def test_recommendation_history_is_private_and_does_not_replace_current_editions(
+    recipe_current_api: RecipeCurrentApi,
+) -> None:
+    with Session(bind=recipe_current_api.engine) as session, session.begin():
+        session.add(RecipeRating(user_id=FOLLOWER_ID, recipe_version_id=FIRST_VERSION_ID, rating=5))
+
+    with Session(bind=recipe_current_api.engine) as session:
+        author = load_recommendation_data(session, AUTHOR_ID)
+        follower = load_recommendation_data(session, FOLLOWER_ID)
+        assert {item.recipe_version_id for item in author.historical_sources} == {
+            FIRST_VERSION_ID,
+            CURRENT_VERSION_ID,
+            HIDDEN_FIRST_VERSION_ID,
+        }
+        assert {item.recipe.id for item in author.candidates} == {
+            ADAPTATION_CURRENT_VERSION_ID,
+            HIDDEN_SOURCE_ADAPTATION_VERSION_ID,
+        }
+        assert [item.recipe_version_id for item in follower.historical_sources] == [
+            FIRST_VERSION_ID
+        ]
+        assert not follower.saved_recipe_version_ids
+        candidates = {item.recipe.id: item for item in follower.candidates}
+        assert set(candidates) == {
+            CURRENT_VERSION_ID,
+            ADAPTATION_CURRENT_VERSION_ID,
+            HIDDEN_SOURCE_ADAPTATION_VERSION_ID,
+        }
+        # An old rating stays on the exact version, even for an author-declared correction.
+        assert [(r.recipe_version_id, r.rating) for r in follower.ratings] == [
+            (FIRST_VERSION_ID, 5)
+        ]
+        assert candidates[CURRENT_VERSION_ID].rating_count == 0
+        assert candidates[ADAPTATION_CURRENT_VERSION_ID].rating_count == 0
+
+
+@pytest.mark.parametrize("change", ["withdraw", "revise"])
+def test_recommendations_recheck_exact_winners_after_ranking(
+    recipe_current_api: RecipeCurrentApi,
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+) -> None:
+    engine = recipe_current_api.engine
+
+    def change_after_scoring(
+        data: BaselineScoringInput, limit: int, *, personal_only: bool = False
+    ) -> BaselineScoringResult:
+        result = score_baseline_recommendations(data, limit, personal_only=personal_only)
+        assert result.items[0].recipe_version_id == CURRENT_VERSION_ID
+        if change == "revise":
+            _advance_current_recipe(engine)
+        else:
+            with Session(bind=engine) as writer, writer.begin():
+                set_authored_recipe_visibility(
+                    writer,
+                    actor_user_id=AUTHOR_ID,
+                    recipe_version_id=CURRENT_VERSION_ID,
+                    desired_state="author_withdrawn",
+                )
+        return result
+
+    monkeypatch.setattr(recommendations, "score_baseline_recommendations", change_after_scoring)
+    response = recipe_current_api.anonymous.get("/api/recommendations", params={"limit": 50})
+    assert response.status_code == 200
+    # Neither the old winner nor an unscored replacement may appear.
+    assert {item["recipe"]["id"] for item in response.json()["items"]} == {
+        str(ADAPTATION_CURRENT_VERSION_ID),
+        str(HIDDEN_SOURCE_ADAPTATION_VERSION_ID),
+    }
 
 
 def test_editorial_stable_ids_resolve_in_order_without_a_hidden_fallback(
