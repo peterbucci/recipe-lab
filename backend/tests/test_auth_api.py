@@ -12,6 +12,7 @@ from httpx import Response
 from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
 
+import app.api.abuse as abuse_api
 import app.services.auth_workflows as auth_workflows
 from app.api.dependencies import get_oidc_client
 from app.core.config import Settings, get_settings
@@ -353,7 +354,13 @@ def test_existing_onboarded_member_returns_directly_to_validated_path(auth_api: 
 
 def test_verified_oidc_identity_is_limited_before_another_session_is_created(
     auth_api: AuthApi,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Both limiters prune expired buckets. Keep them in the same minute across both logins.
+    now = datetime.now(UTC).replace(second=0, microsecond=0)
+    monkeypatch.setattr(abuse_api, "utc_now", lambda: now)
+    monkeypatch.setattr(auth_workflows, "utc_now", lambda: now)
+    auth_api.settings.abuse_rate_limit_window_seconds = 60
     auth_api.settings.abuse_rate_limit_auth_identity = 1
     first_state = _start_login(auth_api)
     assert _complete_login(auth_api, first_state).status_code == 303
@@ -362,7 +369,7 @@ def test_verified_oidc_identity_is_limited_before_another_session_is_created(
     limited = _complete_login(auth_api, second_state)
 
     assert limited.status_code == 429
-    assert 1 <= int(limited.headers["retry-after"]) <= 60
+    assert limited.headers["retry-after"] == "60"
     limited_correlation_id = limited.headers["X-Correlation-ID"]
     assert limited.json()["error"] == {
         "code": "rate_limit_exceeded",
