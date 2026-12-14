@@ -2166,6 +2166,61 @@
         "title": "MemberIngredientCatalogRequestResponse",
         "type": "object"
       },
+      "MemberRecommendationItem": {
+        "properties": {
+          "reason_code": {
+            "$ref": "#/components/schemas/RecommendationReasonCode"
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/RecipeCardSummary"
+          }
+        },
+        "required": [
+          "recipe",
+          "reason_code"
+        ],
+        "title": "MemberRecommendationItem",
+        "type": "object"
+      },
+      "MemberRecommendationsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemberRecommendationItem"
+            },
+            "maxItems": 4,
+            "title": "Items",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "for_you",
+              "featured",
+              "disabled"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "strategy": {
+            "const": "baseline-v1",
+            "title": "Strategy",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "mode",
+          "strategy",
+          "items"
+        ],
+        "title": "MemberRecommendationsResponse",
+        "type": "object"
+      },
       "MemberSessionResponse": {
         "additionalProperties": false,
         "properties": {
@@ -6577,6 +6632,15 @@
         "title": "RecipeVisibilityUpdateRequest",
         "type": "object"
       },
+      "RecommendationReasonCode": {
+        "enum": [
+          "similar_saved",
+          "similar_rated",
+          "similar_adapted",
+          "similar_viewed"
+        ],
+        "type": "string"
+      },
       "RecommendationScoreBreakdown": {
         "properties": {
           "fork_popularity": {
@@ -10726,6 +10790,107 @@
         "x-recipe-lab-reachability": "active"
       }
     },
+    "/api/my/recommendations": {
+      "get": {
+        "operationId": "my_recommendations_api_my_recommendations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 4,
+              "maximum": 4,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberRecommendationsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid member session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Account setup is incomplete."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The raw request body exceeds the configured maximum size."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested recommendation limit is invalid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A durable account, identity, or network rate limit was exceeded."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A recommendation dependency is temporarily unavailable."
+          }
+        },
+        "summary": "Get up to four evidence-backed cards for the signed-in member",
+        "tags": [
+          "recommendations"
+        ],
+        "x-recipe-lab-classification": "active_consumer",
+        "x-recipe-lab-consumer-evidence": [
+          "frontend/features/recommendations/recommendations-api.ts"
+        ],
+        "x-recipe-lab-external-consumer-status": "unknown_pending",
+        "x-recipe-lab-reachability": "active"
+      }
+    },
     "/api/my/saved-recipes": {
       "get": {
         "operationId": "my_saved_recipe_library_api_my_saved_recipes_get",
@@ -13653,7 +13818,7 @@
     },
     "/api/recommendations": {
       "get": {
-        "description": "Research-preview API only; Recipe Lab has no consumer recommendation surface. Ranks recipe versions with the deterministic baseline-v1 quality, popularity, and canonical-ingredient similarity formula. Every request uses aggregate activity for publicly readable current recipe editions. Signed-in personalization additionally uses only the active member's private history; signed-out requests load no account-specific history.",
+        "description": "Research-preview API only. Home uses a separate member endpoint. Ranks recipe versions with the deterministic baseline-v1 quality, popularity, and canonical-ingredient similarity formula. Every request uses aggregate activity for publicly readable current recipe editions. Signed-in personalization additionally uses only the active member's private history; signed-out requests load no account-specific history.",
         "operationId": "get_recommendations_api_recommendations_get",
         "parameters": [
           {

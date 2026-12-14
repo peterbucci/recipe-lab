@@ -19,7 +19,7 @@ The root [README](../README.md) is the portfolio and project entry point. These 
 
 ## Recommendations and evaluation
 
-- [Recommendations and offline evaluation](recommendations.md) — the online recommendation research preview, offline content-based, collaborative, and hybrid models, evaluation methodology, reproducibility, and privacy boundaries.
+- [Recommendations and offline evaluation](recommendations.md) — local member experiment, research preview, offline models, evaluation methodology, reproducibility, and privacy boundaries.
 
 ## Reference
 

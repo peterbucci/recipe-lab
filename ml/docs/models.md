@@ -3,8 +3,8 @@
 ## Boundary
 
 This document describes Recipe Lab's ranking experiments and the deterministic
-scorers evaluated beside them. Except for the existing `baseline-v1` API-only
-research preview and the production advisory duplicate preflight, everything
+scorers evaluated beside them. Except for the shared `baseline-v1` scorer
+and the production advisory duplicate preflight, everything
 here runs only in the offline `ml` package.
 
 The offline recommenders are not imported by FastAPI, are not exposed in the
@@ -49,9 +49,10 @@ cancelled cell is removed. An unobserved item is unknown, not negative.
 
 `baseline-v1` is the mandatory reference. The offline adapter reconstructs
 point-in-time state from snapshot events and calls the same database-free
-scorer used by `GET /api/recommendations`. The endpoint is an API-only research
-preview with no consumer recommendation surface; it remains inside the
-[research boundary](../../docs/recommendations.md#current-product-status).
+scorer used by the research preview (`GET /api/recommendations`) and the
+[local member experiment](../../docs/recommendations.md#current-product-status)
+(`GET /api/my/recommendations`). The offline comparison uses the full eligible
+catalog and does not apply the member shelf's explanation filter.
 
 ### Global score
 

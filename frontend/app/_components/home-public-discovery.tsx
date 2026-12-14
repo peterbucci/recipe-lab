@@ -4,71 +4,12 @@ import {
   fetchFeaturedRecipes,
   fetchRecipeCategories,
 } from "../../features/recipes/browse/recipe-browse-server-api";
-import type {
-  FeaturedRecipeList,
-  RecipeCategoryList,
-} from "../../features/recipes/shared/recipe-contracts";
+import type { RecipeCategoryList } from "../../features/recipes/shared/recipe-contracts";
 import { HomePublicFailureReporter } from "./home-load-state";
-import { RecipeCard } from "../../features/recipes/browse/recipe-card";
-
-const FEATURED_RECIPE_LIMIT = 4;
+import { HomeRecipeShelf } from "./home-recipe-shelf";
 
 function publicResult<T>(result: PromiseSettledResult<T>): T | null {
   return result.status === "fulfilled" ? result.value : null;
-}
-
-function FeaturedRecipes({ data }: { data: FeaturedRecipeList | null }) {
-  return (
-    <section
-      className="home-content-section home-featured-recipes"
-      aria-labelledby="home-featured-heading"
-    >
-      <header className="home-content-section__heading">
-        <div>
-          <h1
-            className="home-content-section__title"
-            id="home-featured-heading"
-          >
-            Featured recipes
-          </h1>
-        </div>
-        <Link className="text-link" href="/recipes">
-          View all <span aria-hidden="true">→</span>
-        </Link>
-      </header>
-
-      {data === null ? (
-        <div
-          aria-label="Featured recipes unavailable"
-          className="home-section-state home-section-state--unavailable"
-        >
-          <p>Unavailable</p>
-        </div>
-      ) : data.items.length === 0 ? (
-        <div className="home-section-state">
-          <p>No recipes are featured right now.</p>
-          <Link href="/recipes">Browse the full recipe collection</Link>
-        </div>
-      ) : (
-        <ul
-          className="recipe-grid home-featured-recipes__grid"
-          aria-label="Featured recipes"
-        >
-          {data.items.slice(0, FEATURED_RECIPE_LIMIT).map((recipe) => (
-            <RecipeCard
-              key={recipe.id}
-              engagement={{
-                averageRating: recipe.average_rating,
-                ratingCount: recipe.rating_count,
-                saveCount: recipe.save_count,
-              }}
-              recipe={recipe}
-            />
-          ))}
-        </ul>
-      )}
-    </section>
-  );
 }
 
 function RecipeCategories({ data }: { data: RecipeCategoryList | null }) {
@@ -117,7 +58,9 @@ function RecipeCategories({ data }: { data: RecipeCategoryList | null }) {
   );
 }
 
-export async function HomePublicDiscovery() {
+export async function HomePublicDiscovery({
+  recommendationsEnabled = false,
+}: { recommendationsEnabled?: boolean } = {}) {
   const [featuredResult, categoriesResult] = await Promise.allSettled([
     fetchFeaturedRecipes(),
     fetchRecipeCategories(),
@@ -129,7 +72,10 @@ export async function HomePublicDiscovery() {
   return (
     <div className="home-public-discovery">
       <HomePublicFailureReporter failed={failed} />
-      <FeaturedRecipes data={publicResult(featuredResult)} />
+      <HomeRecipeShelf
+        enabled={recommendationsEnabled}
+        featured={publicResult(featuredResult)}
+      />
       <RecipeCategories data={publicResult(categoriesResult)} />
     </div>
   );

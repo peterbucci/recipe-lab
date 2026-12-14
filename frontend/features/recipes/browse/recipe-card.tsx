@@ -20,6 +20,7 @@ export interface RecipeCardEngagementSummary {
 
 interface RecipeCardProps {
   actions?: ReactNode;
+  destination?: "current" | "exact";
   engagement?: RecipeCardEngagementSummary;
   publiclyAccessible?: boolean;
   recipe: RecipeSummary;
@@ -29,6 +30,7 @@ interface RecipeCardProps {
 
 export function RecipeCard({
   actions,
+  destination = "current",
   engagement,
   publiclyAccessible = true,
   recipe,
@@ -36,9 +38,11 @@ export function RecipeCard({
   visibilityLabel,
 }: RecipeCardProps) {
   const titleId = `recipe-card-title-${recipe.id}`;
+  const recipePath =
+    destination === "exact" ? exactRecipePath(recipe.id) : ordinaryRecipePath(recipe);
   const adaptationSource = recipe.adaptation_source ?? recipe.parent;
   const recipeTitle = publiclyAccessible ? (
-    <Link href={ordinaryRecipePath(recipe)}>{recipe.title}</Link>
+    <Link href={recipePath}>{recipe.title}</Link>
   ) : (
     recipe.title
   );
@@ -98,7 +102,7 @@ export function RecipeCard({
           lineageLabel={engagementLineage}
           ratingCount={engagement.ratingCount}
           recipeVersionId={recipe.id}
-          returnTo={ordinaryRecipePath(recipe)}
+          returnTo={recipePath}
           saveCount={engagement.saveCount}
           servings={formatServings(recipe.servings)}
           title={recipe.title}
