@@ -609,7 +609,6 @@ export function IngredientCatalogPicker({
             <button
               className="ingredient-picker__request-action"
               type="button"
-              aria-label="Request missing ingredient"
               aria-controls={`${idPrefix}-request-dialog`}
               aria-haspopup="dialog"
               disabled={disabled}

@@ -94,7 +94,7 @@ describe("RecipeInteractionPanel", () => {
     const saveButton = screen.getByRole("button", {
       name: /remove saved recipe/i,
     });
-    expect(saveButton).toHaveTextContent("Save");
+    expect(saveButton).toHaveTextContent(/^Saved$/);
     expect(saveButton).toHaveAttribute("aria-pressed", "true");
     expect(
       screen.getByRole("link", { name: /make your own version/i }),

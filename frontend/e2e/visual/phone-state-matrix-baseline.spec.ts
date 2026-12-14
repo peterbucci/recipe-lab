@@ -351,8 +351,7 @@ test.describe("phone visual state matrix", () => {
     });
     await ingredient
       .getByRole("button", {
-        name: "Edit amount for ingredient 1",
-        exact: true,
+        name: /^Edit amount for ingredient 1, /,
       })
       .click();
     const amountEditor = ingredient.getByRole("dialog", {

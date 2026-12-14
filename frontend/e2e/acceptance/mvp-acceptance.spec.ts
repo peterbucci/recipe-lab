@@ -103,8 +103,7 @@ test.describe("MVP acceptance", () => {
       exact: true,
     });
     const sugarAmountTrigger = sugarRow.getByRole("button", {
-      name: "Edit amount for ingredient 3",
-      exact: true,
+      name: /^Edit amount for ingredient 3, /,
     });
     await sugarAmountTrigger.click();
     const sugarAmountEditor = sugarRow.getByRole("dialog", {

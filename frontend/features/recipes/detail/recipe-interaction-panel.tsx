@@ -279,7 +279,7 @@ export function RecipeInteractionPanel({
           onClick={() => void handleSaveToggle()}
         >
           <HeartIcon filled={viewerState.saved} />
-          <span>Save</span>
+          <span>{viewerState.saved ? "Saved" : "Save"}</span>
         </LoadingButton>
 
         <div className="recipe-rate-control" ref={rateControlRef}>

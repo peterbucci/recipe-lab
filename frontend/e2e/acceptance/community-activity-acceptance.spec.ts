@@ -56,7 +56,7 @@ async function completeCommunityRecipeDraft(
     .first()
     .click();
   await ingredient
-    .getByRole("button", { name: "Edit amount for ingredient 1", exact: true })
+    .getByRole("button", { name: /^Edit amount for ingredient 1, / })
     .click();
   const amountEditor = ingredient.getByRole("dialog", {
     name: "Amount for ingredient 1",
