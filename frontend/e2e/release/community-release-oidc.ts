@@ -122,7 +122,7 @@ async function chooseProviderIdentity(page: Page, identity: Rcp32Identity): Prom
 
 async function openOidcSignIn(page: Page): Promise<void> {
   await page.goto("/sign-in");
-  const continueLink = page.getByRole("link", { name: "Continue to sign in", exact: true });
+  const continueLink = page.getByRole("link", { name: "Continue to secure sign in", exact: true });
   await continueLink.focus();
   await expect(continueLink).toBeFocused();
   await continueLink.press("Enter");

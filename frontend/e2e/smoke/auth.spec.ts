@@ -150,7 +150,7 @@ test("keeps browsing anonymous and starts sign-in with a keyboard", async ({ pag
   await expect(page.getByText("Recipe Lab account", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Account benefits" })).toHaveCount(0);
   await expect(
-    page.getByRole("link", { name: "Continue to sign in", exact: true }),
+    page.getByRole("link", { name: "Continue to secure sign in", exact: true }),
   ).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   const actionWidths = await page.locator(".sign-in-card__actions").evaluate((actions) => ({

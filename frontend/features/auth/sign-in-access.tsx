@@ -106,8 +106,8 @@ export function SignInAccess({ artwork, returnTo }: SignInAccessProps) {
           ) : availability && authenticated ? (
             <GuardedLink className="button button--primary" href={safeReturnTo(returnTo)}>Continue to the app</GuardedLink>
           ) : availability ? (
-            <a aria-label="Continue to sign in" className="button button--primary" href={signInHref(returnTo)}>
-              <span aria-hidden="true">Continue to secure sign in</span><span aria-hidden="true">→</span>
+            <a className="button button--primary" href={signInHref(returnTo)}>
+              <span>Continue to secure sign in</span><span aria-hidden="true">→</span>
             </a>
           ) : error ? (
             <button className="button button--primary" type="button" onClick={() => { setError(""); setAttempt((value) => value + 1); }}>Retry sign-in options</button>
