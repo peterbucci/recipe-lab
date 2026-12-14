@@ -130,6 +130,7 @@ export function AccountMenu() {
   }
 
   const { user } = state.session;
+  const initial = user.display_name.trim().slice(0, 1).toLocaleUpperCase() || "C";
   const authenticated = state.session.status === "authenticated";
   const profileHref =
     state.session.status === "authenticated"
@@ -145,16 +146,14 @@ export function AccountMenu() {
   return (
     <details className="account-menu" ref={menuRef}>
       <summary aria-label={`Account menu for ${user.display_name}`}>
-        <span className="account-menu__avatar" aria-hidden="true">
-          {user.display_name.trim().slice(0, 1).toLocaleUpperCase() || "C"}
-        </span>
+        <span className="account-menu__avatar" aria-hidden="true" data-initial={initial} />
         <span className="account-menu__name">{user.display_name}</span>
       </summary>
       <div className="account-menu__panel">
         {profileHref ? (
           <div className="account-menu__identity">
             <div className="account-menu__avatar" aria-hidden="true">
-              {user.display_name.trim().slice(0, 1).toLocaleUpperCase() || "C"}
+              {initial}
             </div>
             <div className="account-menu__identity-copy">
               <strong>{user.display_name}</strong>
@@ -172,7 +171,7 @@ export function AccountMenu() {
         ) : (
           <div className="account-menu__identity">
             <div className="account-menu__avatar" aria-hidden="true">
-              {user.display_name.trim().slice(0, 1).toLocaleUpperCase() || "C"}
+              {initial}
             </div>
             <p className="account-menu__identity-copy">
               <strong>{user.display_name}</strong>

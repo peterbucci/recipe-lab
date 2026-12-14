@@ -408,6 +408,9 @@ h3 {
   font-size: 0.82rem;
   display: grid;
 }
+.account-menu > summary .account-menu__avatar::before {
+  content: attr(data-initial);
+}
 .account-menu__name {
   text-overflow: ellipsis;
   white-space: nowrap;

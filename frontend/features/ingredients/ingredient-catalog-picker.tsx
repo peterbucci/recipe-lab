@@ -616,7 +616,7 @@ export function IngredientCatalogPicker({
                 dispatch({ type: "request-opened" });
               }}
             >
-              <span>Request missing ingredient</span>
+              <span>Request missing ingredient</span>{" "}
               <small>
                 {query.trim()
                   ? `Can’t find “${query.trim()}”?`

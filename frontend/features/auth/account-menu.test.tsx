@@ -120,7 +120,10 @@ describe("AccountMenu", () => {
       </AuthSessionProvider>,
     );
 
-    fireEvent.click(screen.getByLabelText("Account menu for Alice Cook"));
+    const summary = screen.getByLabelText("Account menu for Alice Cook");
+    expect(summary).toHaveTextContent(/^Alice Cook$/);
+    expect(summary.querySelector(".account-menu__avatar")).toHaveAttribute("data-initial", "A");
+    fireEvent.click(summary);
     const profileLink = screen.getByRole("link", { name: "View profile" });
     expect(profileLink).toHaveAttribute("href", `/cooks/${longHandle}`);
     expect(profileLink).toHaveTextContent(/^View profile$/);
