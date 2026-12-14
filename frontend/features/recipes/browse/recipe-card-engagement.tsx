@@ -28,7 +28,6 @@ interface RecipeCardEngagementProps {
   averageRating: number | null;
   children: ReactNode;
   lineageLabel: ReactNode;
-  toplineAction?: ReactNode;
   ratingCount: number;
   recipeVersionId: string;
   returnTo: string;
@@ -218,7 +217,6 @@ export function RecipeCardEngagement({
   averageRating,
   children,
   lineageLabel,
-  toplineAction,
   ratingCount,
   recipeVersionId,
   returnTo,
@@ -451,7 +449,6 @@ export function RecipeCardEngagement({
     <div className="recipe-card-engagement">
       <div className="recipe-card-engagement__topline">
         <p className="recipe-card-engagement__lineage">{lineageLabel}</p>
-        {toplineAction}
         {saveControl}
       </div>
       {children}

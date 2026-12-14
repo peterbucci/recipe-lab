@@ -59,7 +59,7 @@ function RecipeReason({ code }: { code: MemberRecommendationItem["reason_code"] 
         onBlur={() => setShow(null)}
         onClick={() => setShow((current) => current === "tap" ? null : "tap")}
       >
-        <Info aria-hidden="true" size={15} strokeWidth={1.8} />
+        <Info aria-hidden="true" size={16} strokeWidth={1.8} />
       </button>
       <span id={id} role="tooltip" hidden={!show}>
         {reasons[code]}
@@ -223,7 +223,7 @@ function RecipeShelf({ userId, featured }: { userId: string | null; featured: Fe
                   saveCount: recipe.save_count,
                 }}
                 recipe={recipe}
-                toplineAction={reason_code ? <RecipeReason code={reason_code} /> : undefined}
+                artworkAction={reason_code ? <RecipeReason code={reason_code} /> : undefined}
               />
             ))}
           </RecipeCardViewerStateProvider>

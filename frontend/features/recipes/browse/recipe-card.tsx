@@ -20,7 +20,7 @@ export interface RecipeCardEngagementSummary {
 
 interface RecipeCardProps {
   actions?: ReactNode;
-  toplineAction?: ReactNode;
+  artworkAction?: ReactNode;
   destination?: "current" | "exact";
   engagement?: RecipeCardEngagementSummary;
   publiclyAccessible?: boolean;
@@ -31,7 +31,7 @@ interface RecipeCardProps {
 
 export function RecipeCard({
   actions,
-  toplineAction,
+  artworkAction,
   destination = "current",
   engagement,
   publiclyAccessible = true,
@@ -92,7 +92,10 @@ export function RecipeCard({
     <RecipeCardShell
       aria-labelledby={titleId}
       artwork={
-        <RecipeArtwork className="recipe-card__artwork" recipeKey={recipe.id} />
+        <>
+          <RecipeArtwork className="recipe-card__artwork" recipeKey={recipe.id} />
+          {artworkAction}
+        </>
       }
       bodyClassName="recipe-card__body"
       className={`recipe-card${engagement ? " recipe-card--engagement" : ""}`}
@@ -102,7 +105,6 @@ export function RecipeCard({
         <RecipeCardEngagement
           averageRating={engagement.averageRating}
           lineageLabel={engagementLineage}
-          toplineAction={toplineAction}
           ratingCount={engagement.ratingCount}
           recipeVersionId={recipe.id}
           returnTo={recipePath}

@@ -32,7 +32,7 @@ Use [direct local services](development.md#running-services-directly) with an is
 
 2. Give both the API and local OIDC provider `OIDC_ISSUER=http://127.0.0.1:8200`, `OIDC_CLIENT_ID=recipe-lab-rcp32` and `OIDC_REDIRECT_URI=http://127.0.0.1:3000/api/auth/callback`. Leave the client secret empty. In a separate `backend/` shell with `RCP32_ACCEPTANCE=1` and `ACCEPTANCE_DATABASE_ISOLATED=1`, run `python -m app.testing.local_oidc_provider`.
 3. Start the API on `127.0.0.1:8000` and Next.js on `127.0.0.1:3000` with `RECIPE_API_URL` and `NEXT_PUBLIC_API_URL` set to `http://127.0.0.1:8000`. Open [Recipe Lab](http://127.0.0.1:3000/), sign in as Alice and complete account setup.
-4. Save **Garlic Chicken**, return home and choose **For you**. **Garlic Chicken Pasta** should appear. Hover over, focus, or tap the small info icon beside the heart. Check that the explanation credits the save. Follow the title to the exact version. A subsequent revision must never silently replace that target, and a withdrawn version must stay unavailable.
+4. Save **Garlic Chicken**, return home and choose **For you**. **Garlic Chicken Pasta** should appear. Hover over, focus, or tap the info icon in the upper-right corner of the recipe thumbnail. Check that the explanation credits the save. Follow the title to the exact version. A subsequent revision must never silently replace that target, and a withdrawn version must stay unavailable.
 5. Delay a response, then sign out or switch to a new Bob account. Alice's results must never appear for Bob. Verify that expiry, missing evidence and a failed request leave normal discovery usable. Check keyboard focus and status announcements as well as the phone layout.
 
 ### Decision and rollback

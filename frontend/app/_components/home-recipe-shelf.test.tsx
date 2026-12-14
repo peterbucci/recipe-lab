@@ -150,8 +150,7 @@ describe("Home recipe shelf", () => {
     const reason = screen.getByRole("button", { name: "Why this recipe?" });
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     await user.tab(); // View all
-    await user.tab(); // The adaptation's source
-    await user.tab();
+    await user.tab(); // Thumbnail info comes before the source and save controls.
     expect(reason).toHaveFocus();
     expect(reason).toHaveAccessibleDescription("Uses an ingredient from a recipe you saved.");
     expect(screen.getByRole("tooltip")).toBeVisible();
