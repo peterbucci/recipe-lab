@@ -550,6 +550,23 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/my/recommendations": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Get up to four evidence-backed cards for the signed-in member */
+        readonly get: operations["my_recommendations_api_my_recommendations_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/my/saved-recipes": {
         readonly parameters: {
             readonly query?: never;
@@ -923,7 +940,7 @@ export type paths = {
         };
         /**
          * Research preview: get deterministic baseline rankings
-         * @description Research-preview API only; Recipe Lab has no consumer recommendation surface. Ranks recipe versions with the deterministic baseline-v1 quality, popularity, and canonical-ingredient similarity formula. Every request uses aggregate activity for publicly readable current recipe editions. Signed-in personalization additionally uses only the active member's private history; signed-out requests load no account-specific history.
+         * @description Research-preview API only. Home uses a separate member endpoint. Ranks recipe versions with the deterministic baseline-v1 quality, popularity, and canonical-ingredient similarity formula. Every request uses aggregate activity for publicly readable current recipe editions. Signed-in personalization additionally uses only the active member's private history; signed-out requests load no account-specific history.
          */
         readonly get: operations["get_recommendations_api_recommendations_get"];
         readonly put?: never;
@@ -1678,6 +1695,31 @@ export type components = {
              * @enum {string}
              */
             readonly status: "pending" | "approved" | "rejected" | "duplicate";
+        };
+        /** MemberRecommendationItem */
+        readonly MemberRecommendationItem: {
+            readonly reason_code: components["schemas"]["RecommendationReasonCode"];
+            readonly recipe: components["schemas"]["RecipeCardSummary"];
+        };
+        /** MemberRecommendationsResponse */
+        readonly MemberRecommendationsResponse: {
+            /** Items */
+            readonly items: readonly components["schemas"]["MemberRecommendationItem"][];
+            /**
+             * Mode
+             * @enum {string}
+             */
+            readonly mode: "for_you" | "featured" | "disabled";
+            /**
+             * Strategy
+             * @constant
+             */
+            readonly strategy: "baseline-v1";
+            /**
+             * Version
+             * @constant
+             */
+            readonly version: 1;
         };
         /** MemberSessionResponse */
         readonly MemberSessionResponse: {
@@ -3332,6 +3374,8 @@ export type components = {
              */
             readonly state: "published" | "author_withdrawn";
         };
+        /** @enum {string} */
+        readonly RecommendationReasonCode: "similar_saved" | "similar_rated" | "similar_adapted" | "similar_viewed";
         /** RecommendationScoreBreakdown */
         readonly RecommendationScoreBreakdown: {
             /**
@@ -6102,6 +6146,82 @@ export interface operations {
             };
             /** @description A durable account, identity, or network rate limit was exceeded. */
             readonly 429: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    readonly my_recommendations_api_my_recommendations_get: {
+        readonly parameters: {
+            readonly query?: {
+                readonly limit?: number;
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["MemberRecommendationsResponse"];
+                };
+            };
+            /** @description A valid member session is required. */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Account setup is incomplete. */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The raw request body exceeds the configured maximum size. */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The requested recommendation limit is invalid. */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A durable account, identity, or network rate limit was exceeded. */
+            readonly 429: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A recommendation dependency is temporarily unavailable. */
+            readonly 503: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

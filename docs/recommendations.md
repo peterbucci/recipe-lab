@@ -1,39 +1,47 @@
 # Recommendations and Offline Evaluation
 
-Recipe Lab has recommendation infrastructure for experimentation, but it does **not** currently have a member-facing recommendation feature.
-
-There are two separate pieces:
-
-1. an online, deterministic `baseline-v1` endpoint used as a reference implementation; and
-2. an offline evaluation package for comparing content-based, collaborative, and hybrid approaches against that baseline.
-
-The separation is intentional. Offline results do not automatically change what the application serves, and no learned recommendation model runs in the FastAPI request path today.
+Recipe Lab serves one deterministic ranker, `baseline-v1`. The offline evaluation package compares content-based, collaborative, and hybrid approaches against it. FastAPI never imports the offline package or trains a model.
 
 ## Current product status
 
-The backend exposes:
+**Featured** is the default on the member home page. An optional **For you** switch is available only in a local experiment with synthetic accounts. It is off by default and unavailable in the public sandbox and production. Public rendering, browsing, and the cookbook work independently.
 
-```text
-GET /api/recommendations
-```
+| Endpoint | Audience and response |
+| --- | --- |
+| `GET /api/recommendations` | Research preview, disabled in the sandbox. Returns scores, components, weights, and explanation text. Signed-out requests use only public aggregates. The frontend never calls this endpoint. |
+| `GET /api/my/recommendations?limit=4` | A signed-in member choosing **For you**. The browser uses the same-origin proxy and the API derives identity from the session. The limit is 1–4, default 4. |
 
-This is a research-preview API. There is no recommendation shelf, personalized home feed, onboarding promise, or other frontend surface that consumes it.
+The member response carries `version: 1`, `strategy: "baseline-v1"`, `mode` and `items`. In `for_you` mode each item contains a `recipe` card with its exact version `id` and stable `recipe_id`, plus a `reason_code`. Both `featured` (no supported matches) and `disabled` return an empty list. The page keeps its existing Featured cards on empty results, timeout, or failure.
 
-The endpoint returns deterministic recommendations from `baseline-v1`. It does not:
+Both endpoints use `Cache-Control: private, no-store`. Only the active member's own history informs personal matches. The member response omits raw history and scoring inputs. No derived profile, ranking, impression log, or feedback data is saved by this experiment.
 
-- train a model;
-- persist a recommendation list;
-- persist a derived member profile;
-- write recommendation artifacts;
-- use random ranking;
-- depend on the current time; or
-- import the offline ML package.
+## Try the shelf locally
 
-Signed-out requests use public aggregate recipe activity only.
+Use [direct local services](development.md#running-services-directly) with an isolated, disposable PostgreSQL database and synthetic identities. Leave `SANDBOX_ENABLED=false`. Set `APP_ENVIRONMENT=local` and `MEMBER_RECOMMENDATIONS_ENABLED=1` in **both** the API and Next.js environments before starting them.
 
-Signed-in requests may additionally use the current member's own positive history. They never read another member's private history.
+1. In `backend/`, run the normal migrations and `python -m app.seeds load`. Then add the optional pair in the same environment with PowerShell.
 
-Because a signed-in response can depend on private account activity, recommendation responses are private and not stored in shared caches.
+   ```powershell
+   @'
+   from app.db.session import SessionLocal
+   from app.testing.recommendation_fixtures import seed_recommendation_examples
+   with SessionLocal.begin() as session:
+       print(seed_recommendation_examples(session))
+   '@ | python -
+   ```
+
+2. Give both the API and local OIDC provider `OIDC_ISSUER=http://127.0.0.1:8200`, `OIDC_CLIENT_ID=recipe-lab-rcp32` and `OIDC_REDIRECT_URI=http://127.0.0.1:3000/api/auth/callback`. Leave the client secret empty. In a separate `backend/` shell with `RCP32_ACCEPTANCE=1` and `ACCEPTANCE_DATABASE_ISOLATED=1`, run `python -m app.testing.local_oidc_provider`.
+3. Start the API on `127.0.0.1:8000` and Next.js on `127.0.0.1:3000` with `RECIPE_API_URL` and `NEXT_PUBLIC_API_URL` set to `http://127.0.0.1:8000`. Open [Recipe Lab](http://127.0.0.1:3000/), sign in as Alice and complete account setup.
+4. Save **Garlic Chicken**, return home and choose **For you**. The loading indicator should appear inside the button without moving the cards. Once **Garlic Chicken Pasta** appears, hover over, focus, or tap the info icon in the upper-right corner of its thumbnail. Check that **Why this recipe?** credits the save. Follow the title to the exact version. A subsequent revision must never silently replace that target, and a withdrawn version must stay unavailable.
+5. Delay a response, then sign out or switch to a new Bob account. Alice's results must never appear for Bob. Verify that expiry, missing evidence and a failed request leave normal discovery usable. Check keyboard focus and status announcements as well as the phone layout.
+
+### Decision and rollback
+
+Success here means reproducing the match, exact link, account isolation and fallback above. Measure p95 API latency, SQL queries, rows and history size on seeded profiles including a large history. The starting p95 budget is **300 ms** and the client timeout is **1,500 ms**. Confirm both before a pilot.
+
+Stop on any account leak, unsupported reason, stale or hidden card, browsing regression or sustained budget overrun. Set `MEMBER_RECOMMENDATIONS_ENABLED=0` and restart the API to return `disabled` on the next member request. Clear the flag on Next.js and restart it to hide the switch on page load. No deployment or data migration is required.
+
+Synthetic checks cannot establish real-world usefulness. Public release requires [#21](https://github.com/peterbucci/recipe-lab/issues/21) and an explicit postlaunch decision. Real-member enrollment also requires [#268](https://github.com/peterbucci/recipe-lab/issues/268).
 
 ## Why the data model is useful for recommendations
 
@@ -119,26 +127,20 @@ Without usable positive history:
 score = global_score
 ```
 
-Recipes the member has already interacted with are excluded from the returned recommendations.
+Exclusions apply to exact versions in the bounded history. A save or rating stays on its original version. A readable older version can inform similarity, while its revision must qualify on its own merits.
 
 ### Bounded retrieval
 
-The endpoint does not load an unbounded catalog or an unbounded member history into memory.
-
-Candidate retrieval and profile history are explicitly capped by configuration. Signed-in retrieval combines:
+The [configured bounds](reference/configuration.md#recommendation-bounds) cap the shortlist and profile history separately. Signed-in retrieval combines:
 
 - globally strong public candidates; and
 - candidates that overlap with bounded positive-history anchors.
 
-The final ranking is still deterministic.
-
-This keeps the online baseline usable as the catalog grows without pretending that it is a production-scale learned recommender.
+Historical ingredient sets are separate from candidates. Only the publicly readable current version of each stable recipe can be returned. A hidden current version rules out the entire recipe. After ranking, the service rechecks selected IDs in bulk. The member endpoint repeats this check after loading card details and drops any stale results, even if fewer than four remain.
 
 ### Explanations
 
-Each result includes a short deterministic reason based on the signals that affected its rank.
-
-Reasons describe things such as ingredient similarity or public rating/activity support. They do not expose user IDs, raw member history, or another member's activity.
+The scorer derives `similar_saved`, `similar_rated`, `similar_adapted` or `similar_viewed` from the interaction behind the winning match. Global support alone or overlap confined to common staples such as salt, water or olive oil earns no personal code. The member shelf filters those results before applying its limit. This leaves numerical scores and research-preview explanations unchanged.
 
 ## Offline recommendation research
 
@@ -154,7 +156,7 @@ Built-in models include:
 
 | Model              | Purpose                                                                    |
 | ------------------ | -------------------------------------------------------------------------- |
-| `baseline-v1`      | Reference implementation shared with the online research-preview scorer    |
+| `baseline-v1`      | Reference implementation shared with both online endpoints                |
 | `content-v1`       | Content-based ranking from recipe structure and signed member history      |
 | `collaborative-v1` | User-neighborhood ranking from interaction patterns                        |
 | `hybrid-v1`        | Deterministic rank fusion of baseline, content, and collaborative rankings |
@@ -437,4 +439,4 @@ Among the current limitations:
 - the baseline has no recency or popularity-dampening model; and
 - none of the current offline comparisons establish online usefulness.
 
-Those limitations are part of the reason the recommendation work remains an evaluation/research subsystem rather than a shipped product feature.
+The local shelf tests the interaction design and serving behavior. These limitations still apply to any decision about a broader rollout.

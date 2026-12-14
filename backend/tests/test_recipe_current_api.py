@@ -1013,6 +1013,20 @@ def test_recommendations_recheck_exact_winners_after_ranking(
     }
 
 
+def test_exact_recommendation_link_keeps_the_displayed_edition_after_revision(
+    recipe_current_api: RecipeCurrentApi,
+) -> None:
+    client = recipe_current_api.anonymous
+    displayed = client.get("/api/recommendations", params={"limit": 1}).json()["items"][0]["recipe"]
+    assert displayed["id"] == str(CURRENT_VERSION_ID)
+    _advance_current_recipe(recipe_current_api.engine)
+    opened = client.get(f"/api/recipes/{displayed['id']}").json()
+    assert opened["id"] == displayed["id"]
+    assert opened["recipe_id"] == displayed["recipe_id"]
+    assert not opened["is_current"]
+    assert opened["current_version"]["id"] == str(NEXT_CURRENT_VERSION_ID)
+
+
 def test_editorial_stable_ids_resolve_in_order_without_a_hidden_fallback(
     recipe_current_api: RecipeCurrentApi,
 ) -> None:

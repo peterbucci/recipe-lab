@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models import RecipeVersion
 from app.repositories.recommendations import (
-    current_public_recommendation_ids,
+    current_public_recommendation_cards,
     load_recommendation_data,
 )
 from app.services.recommendation_scoring import (
@@ -90,7 +90,6 @@ def recommend_recipe_versions(
         raise ValueError(f"limit must be between 1 and {MAX_RECOMMENDATIONS}.")
 
     data = load_recommendation_data(session, user_id)
-    recipes_by_id = {candidate.recipe.id: candidate.recipe for candidate in data.candidates}
     scoring_result = score_baseline_recommendations(
         BaselineScoringInput(
             candidates=tuple(
@@ -130,7 +129,7 @@ def recommend_recipe_versions(
         limit,
         personal_only=personal_only,
     )
-    readable_ids = current_public_recommendation_ids(
+    recipes_by_id = current_public_recommendation_cards(
         session, tuple(item.recipe_version_id for item in scoring_result.items)
     )
     return RecommendationResult(
@@ -155,7 +154,7 @@ def recommend_recipe_versions(
                 reason_code=item.reason_code,
             )
             for item in scoring_result.items
-            if item.recipe_version_id in readable_ids
+            if item.recipe_version_id in recipes_by_id
         ),
         personalized=scoring_result.personalized,
     )

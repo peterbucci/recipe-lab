@@ -175,6 +175,31 @@ describe("same-origin API boundary", () => {
     expect(init).toEqual({ cache: "no-store", redirect: "manual" });
   });
 
+  it("preserves session isolation and private caching for member recommendations", async () => {
+    vi.stubEnv("RECIPE_API_URL", "http://recipe-api.internal:8000/");
+    const payload = { version: 1, mode: "featured", strategy: "baseline-v1", items: [] };
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json(payload, { headers: { "Cache-Control": "private, no-store", Vary: "Cookie" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await GET(
+      new NextRequest("http://recipe.test/api/my/recommendations?limit=4", {
+        headers: { Cookie: "recipe_lab_session=session-value" },
+      }),
+      { params: Promise.resolve({ path: ["my", "recommendations"] }) },
+    );
+
+    const [request, init] = fetchMock.mock.calls[0];
+    const forwarded = request as Request;
+    expect(forwarded.url).toBe("http://recipe-api.internal:8000/api/my/recommendations?limit=4");
+    expect(forwarded.headers.get("cookie")).toBe("recipe_lab_session=session-value");
+    expect(init?.cache).toBe("no-store");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("vary")).toBe("Cookie");
+    await expect(response.json()).resolves.toEqual(payload);
+  });
+
   it("forwards unsafe request bodies and CSRF headers", async () => {
     vi.stubEnv("RECIPE_API_URL", "https://api.example.test");
     const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (request) => {

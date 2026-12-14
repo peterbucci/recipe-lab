@@ -41,7 +41,7 @@ The current implementation includes:
 
 ## Recommendation experiments
 
-Everyone sees the same handpicked Featured recipes. The [recommendations API](docs/recommendations.md) serves `baseline-v1` as a research preview. The frontend does not call it, and the portfolio demo disables it.
+Featured recipes are the default. In a [local experiment with synthetic accounts](docs/recommendations.md#try-the-shelf-locally), a member can choose **For you** to see up to four recipes and why each matched. The experiment is off by default and unavailable in the portfolio demo and production. The separate research preview still serves `baseline-v1`.
 
 The [offline evaluator](ml/README.md) compares the baseline with content-based, collaborative, and hybrid ranking. The published results use synthetic data and cannot tell us which approach works best for real cooks.
 
@@ -103,7 +103,7 @@ Additional browser, visual, performance, production-image, recovery, and release
 - [Testing](docs/testing.md) — test tiers and what each one is intended to prove
 - [Operations](docs/operations.md) — runtime operation, observability, backup/recovery, and production tooling
 - [API contracts](docs/api-contracts.md) — OpenAPI and generated frontend contracts
-- [Recommendations](docs/recommendations.md) — baseline API, offline experiments, and evaluation limits
+- [Recommendations](docs/recommendations.md) — local shelf, baseline API, offline experiments, and evaluation limits
 - [Data model reference](docs/reference/data-model.md) — database-level entities, relationships, and constraints
 - [Recovery reference](docs/reference/recovery.md) — detailed recovery and rollback procedures
 - [Configuration reference](docs/reference/configuration.md) — complete runtime configuration reference

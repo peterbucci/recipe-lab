@@ -222,6 +222,11 @@ OPERATION_CONTRACTS: dict[tuple[str, str], OperationContract] = {
         "active_consumer",
         "frontend/features/account/member-activity-api.ts",
     ),
+    ("GET", "/api/my/recommendations"): _operation(
+        "my_recommendations_api_my_recommendations_get",
+        "active_consumer",
+        "frontend/features/recommendations/recommendations-api.ts",
+    ),
     ("GET", "/api/my/follow-stats"): _operation(
         "my_follow_stats_api_my_follow_stats_get",
         "active_consumer",

@@ -17,6 +17,23 @@ function recipe(overrides: Partial<RecipeSummary> = {}): RecipeSummary {
 }
 
 describe("RecipeCard", () => {
+  it("keeps both links on the displayed edition for an exact destination", () => {
+    render(
+      <AuthSessionProvider initialSession={{ status: "anonymous" }}>
+        <RecipeCard
+          destination="exact"
+          engagement={{ averageRating: null, ratingCount: 0, saveCount: 0 }}
+          recipe={recipe()}
+        />
+      </AuthSessionProvider>,
+    );
+
+    expect(screen.getByRole("link", { name: "Carrot Walnut Snack Cake" }))
+      .toHaveAttribute("href", "/recipes/recipe-one");
+    expect(screen.getByRole("link", { name: "Sign in to save Carrot Walnut Snack Cake" }))
+      .toHaveAttribute("href", "/sign-in?return_to=%2Frecipes%2Frecipe-one");
+  });
+
   it("keeps image-first content and separate public, author, and member controls", () => {
     render(
       <RecipeCard

@@ -3,7 +3,22 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.schemas.recipes import RecipeSummary
+from app.schemas.recipes import RecipeCardSummary, RecipeSummary
+from app.services.recommendations import RecommendationReasonCode
+
+MEMBER_RECOMMENDATION_LIMIT = 4
+
+
+class MemberRecommendationItem(BaseModel):
+    recipe: RecipeCardSummary
+    reason_code: RecommendationReasonCode
+
+
+class MemberRecommendationsResponse(BaseModel):
+    version: Literal[1]
+    mode: Literal["for_you", "featured", "disabled"]
+    strategy: Literal["baseline-v1"]
+    items: list[MemberRecommendationItem] = Field(max_length=MEMBER_RECOMMENDATION_LIMIT)
 
 
 class RecommendationWeightsResponse(BaseModel):

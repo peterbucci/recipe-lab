@@ -676,7 +676,7 @@ def test_openapi_documents_the_bounded_read_only_recommendation_contract(
     operation = paths["/api/recommendations"]["get"]
     assert operation["summary"] == "Research preview: get deterministic baseline rankings"
     assert operation["description"].startswith(
-        "Research-preview API only; Recipe Lab has no consumer recommendation surface."
+        "Research-preview API only. Home uses a separate member endpoint."
     )
     assert (
         "Every request uses aggregate activity for publicly readable current recipe editions."

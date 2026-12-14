@@ -399,7 +399,15 @@ Changes should be based on observed aggregate behavior and reviewed alongside th
 
 # Recommendation bounds
 
-These settings apply to the deterministic online recommendation research preview.
+The research preview and member experiment share the same online scoring bounds.
+
+## `MEMBER_RECOMMENDATIONS_ENABLED`
+
+**Owner:** backend and Next.js server
+
+**Default:** `0` (off)
+
+For the [synthetic walkthrough](../recommendations.md#try-the-shelf-locally), set `MEMBER_RECOMMENDATIONS_ENABLED=1` and `APP_ENVIRONMENT=local` on both services. The switch is unavailable in production and the public sandbox. To stop the experiment, unset the flag and restart the services. This flag leaves the separate research preview unchanged.
 
 ## `RECOMMENDATION_MAX_CANDIDATES`
 
@@ -769,7 +777,7 @@ A setting that is unused by the current product may still be part of a supported
 | Abuse/network           | `ABUSE_RATE_LIMIT_SECRET`, `INTERNAL_NETWORK_SIGNAL_SECRET`, `INTERNAL_NETWORK_SIGNAL_TTL_SECONDS`, `ABUSE_RATE_LIMIT_*`                                                                                       |
 | Reverse-proxy trust     | `TRUSTED_PROXY_CIDRS`, `TRUSTED_PROXY_PROOF_SECRET`                                                                                                                                                           |
 | Sandbox supervision     | `SANDBOX_SUPERVISOR_HEARTBEAT_PATH`, `SANDBOX_SUPERVISOR_HEARTBEAT_TTL_SECONDS`                                                                                                                               |
-| Recommendations         | `RECOMMENDATION_MAX_CANDIDATES`, `RECOMMENDATION_MAX_PROFILE_RECORDS`                                                                                                                                          |
+| Recommendations         | `MEMBER_RECOMMENDATIONS_ENABLED`, `RECOMMENDATION_MAX_CANDIDATES`, `RECOMMENDATION_MAX_PROFILE_RECORDS`                                                                                                        |
 | Frontend backend origin | `RECIPE_API_URL`, compatibility `NEXT_PUBLIC_API_URL`                                                                                                                                                          |
 | Local Compose DB        | `POSTGRES_IMAGE`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT`                                                                                                                         |
 | Tests                   | `TEST_DATABASE_URL`                                                                                                                                                                                            |

@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const navigationMocks = vi.hoisted(() => ({
   cookies: vi.fn(),
@@ -17,8 +17,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("./_components/home-public-discovery", () => ({
-  HomePublicDiscovery: () => (
-    <section>
+  HomePublicDiscovery: ({ recommendationsEnabled }: { recommendationsEnabled: boolean }) => (
+    <section data-recommendations={recommendationsEnabled}>
       <h2>Featured recipes</h2>
     </section>
   ),
@@ -27,7 +27,27 @@ vi.mock("./_components/home-public-discovery", () => ({
 import { AuthSessionProvider } from "../features/auth/auth-session-provider";
 import HomePage from "./page";
 
+async function renderMemberHome() {
+  navigationMocks.cookies.mockResolvedValue({
+    get: () => ({ name: "recipe_lab_session", value: "opaque-session" }),
+  });
+  render(
+    <AuthSessionProvider
+      initialSession={{
+        status: "authenticated",
+        user: { id: "cook-id", display_name: "Alice Cook", handle: "alice" },
+      }}
+    >
+      {await HomePage()}
+    </AuthSessionProvider>,
+  );
+}
+
 describe("HomePage", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   beforeEach(() => {
     navigationMocks.cookies.mockReset();
     navigationMocks.redirect.mockReset();
@@ -45,21 +65,24 @@ describe("HomePage", () => {
     expect(navigationMocks.redirect).toHaveBeenCalledWith("/recipes");
   });
 
-  it("keeps the member dashboard for an authenticated session", async () => {
-    navigationMocks.cookies.mockResolvedValue({
-      get: () => ({ name: "recipe_lab_session", value: "opaque-session" }),
-    });
+  it.each([
+    [undefined, "local", "false", false],
+    ["1", "production", "false", false],
+    ["1", "local", "true", false],
+    ["1", "local", "1", false],
+    ["1", "local", "false", true],
+    ["1", "local", undefined, true],
+  ] as const)("reads recommendation flag %s in %s with sandbox %s per request", async (flag, environment, sandbox, enabled) => {
+    vi.stubEnv("MEMBER_RECOMMENDATIONS_ENABLED", flag);
+    vi.stubEnv("APP_ENVIRONMENT", environment);
+    vi.stubEnv("SANDBOX_ENABLED", sandbox);
+    await renderMemberHome();
+    const heading = await screen.findByRole("heading", { name: "Featured recipes" });
+    expect(heading.parentElement).toHaveAttribute("data-recommendations", String(enabled));
+  });
 
-    render(
-      <AuthSessionProvider
-        initialSession={{
-          status: "authenticated",
-          user: { id: "cook-id", display_name: "Alice Cook", handle: "alice" },
-        }}
-      >
-        {await HomePage()}
-      </AuthSessionProvider>,
-    );
+  it("keeps the member dashboard for an authenticated session", async () => {
+    await renderMemberHome();
 
     await waitFor(() =>
       expect(screen.getByRole("heading", { name: "Featured recipes" })).toBeInTheDocument(),

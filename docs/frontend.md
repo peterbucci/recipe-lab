@@ -311,7 +311,7 @@ The frontend should describe the product in language that makes sense to a cook,
 
 Internal technical terms are fine in code and engineering documentation when they describe a real implementation distinction. They should not leak into ordinary screens just because they exist in the database model.
 
-The recommendation code follows the same rule. The current application should not imply that it provides production personalization when the corresponding models are still part of the offline research/evaluation workspace.
+In the [local recommendation experiment](recommendations.md#current-product-status), the home page composes the recommendations adapter with the existing browse cards. **Why this recipe?** explains the matching action in plain language. The card links to the exact suggested version. Ordinary browse links still open the current version.
 
 ## Frontend architecture checks
 

@@ -14,6 +14,11 @@ export default async function HomePage() {
     redirect("/recipes");
   }
 
+  const recommendationsEnabled =
+    process.env.MEMBER_RECOMMENDATIONS_ENABLED === "1" &&
+    process.env.APP_ENVIRONMENT === "local" &&
+    ["0", "false"].includes(process.env.SANDBOX_ENABLED ?? "false");
+
   return (
     <main id="main-content" className="home-dashboard">
       <HomeDashboardLayout>
@@ -28,7 +33,7 @@ export default async function HomePage() {
             </div>
           }
         >
-          <HomePublicDiscovery />
+          <HomePublicDiscovery recommendationsEnabled={recommendationsEnabled} />
         </Suspense>
       </HomeDashboardLayout>
     </main>

@@ -1,3 +1,4 @@
+from collections import Counter
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
@@ -302,35 +303,44 @@ def _best_ingredient_match(
     candidate_ingredients: frozenset[UUID],
     sources: tuple[_PositiveSource, ...],
     ingredients_by_recipe: dict[UUID, frozenset[UUID]],
+    source_indexes: dict[UUID, list[int]],
+    source_groups: list[int],
 ) -> _IngredientMatch | None:
-    matches: list[_IngredientMatch] = []
-    for source in sources:
-        source_ingredients = ingredients_by_recipe[source.recipe_version_id]
-        overlap_count = len(candidate_ingredients & source_ingredients)
-        if overlap_count == 0:
-            continue
-        union_count = len(candidate_ingredients | source_ingredients)
-        if union_count == 0:
-            continue
-        matches.append(
-            _IngredientMatch(
-                source=source,
-                score=source.strength * Decimal(overlap_count) / Decimal(union_count),
-                overlap_count=overlap_count,
-            )
+    # Both sides are sets, so each matched source index adds one shared ingredient.
+    overlaps: Counter[int] = Counter()
+    for ingredient in candidate_ingredients:
+        overlaps.update(source_indexes.get(ingredient, ()))
+    # With equal source size and signal strength, more overlap always wins.
+    # Earlier source indexes break ties by signal kind and version ID.
+    winners: dict[int, int] = {}
+    for index, overlap in overlaps.items():
+        group = source_groups[index]
+        previous = winners.get(group)
+        if (
+            previous is None
+            or overlap > overlaps[previous]
+            or (overlap == overlaps[previous] and index < previous)
+        ):
+            winners[group] = index
+    best: _IngredientMatch | None = None
+    best_key: tuple[Decimal, int, Decimal, int, int] | None = None
+    for index in winners.values():
+        overlap = overlaps[index]
+        source = sources[index]
+        source_size = len(ingredients_by_recipe[source.recipe_version_id])
+        union_size = len(candidate_ingredients) + source_size - overlap
+        score = source.strength * Decimal(overlap) / Decimal(union_size)
+        key = (
+            -score,
+            -overlap,
+            -source.strength,
+            _SOURCE_KIND_ORDER[source.kind],
+            source.recipe_version_id.int,
         )
-    if not matches:
-        return None
-    return min(
-        matches,
-        key=lambda match: (
-            -match.score,
-            -match.overlap_count,
-            -match.source.strength,
-            _SOURCE_KIND_ORDER[match.source.kind],
-            match.source.recipe_version_id.int,
-        ),
-    )
+        if best_key is None or key < best_key:
+            best_key = key
+            best = _IngredientMatch(source=source, score=score, overlap_count=overlap)
+    return best
 
 
 def _global_reason(
@@ -396,6 +406,14 @@ def score_baseline_recommendations(
         )
     )
     personalized = bool(usable_sources)
+    source_indexes: dict[UUID, list[int]] = {}
+    group_ids: dict[tuple[Decimal, int], int] = {}
+    source_groups: list[int] = []
+    for index, source in enumerate(usable_sources):
+        ids = ingredients_by_recipe[source.recipe_version_id]
+        source_groups.append(group_ids.setdefault((source.strength, len(ids)), len(group_ids)))
+        for ingredient in ids:
+            source_indexes.setdefault(ingredient, []).append(index)
 
     maximum_save_count = (
         data.normalization.maximum_save_count
@@ -413,6 +431,7 @@ def score_baseline_recommendations(
         else max((candidate.view_count for candidate in eligible), default=0)
     )
 
+    matches_by_ingredients: dict[frozenset[UUID], _IngredientMatch | None] = {}
     items: list[tuple[BaselineCandidate, BaselineScoredItem]] = []
     for candidate in eligible:
         quality = _quality(candidate)
@@ -426,11 +445,16 @@ def score_baseline_recommendations(
             + VIEW_POPULARITY_WEIGHT * view_popularity
         )
         candidate_ingredients = ingredients_by_recipe[candidate.recipe_version_id]
-        best_match = _best_ingredient_match(
-            candidate_ingredients,
-            usable_sources,
-            ingredients_by_recipe,
-        )
+        # The winning source depends only on this candidate's canonical ingredient set.
+        if candidate_ingredients not in matches_by_ingredients:
+            matches_by_ingredients[candidate_ingredients] = _best_ingredient_match(
+                candidate_ingredients,
+                usable_sources,
+                ingredients_by_recipe,
+                source_indexes,
+                source_groups,
+            )
+        best_match = matches_by_ingredients[candidate_ingredients]
         ingredient_similarity = best_match.score if best_match is not None else _ZERO
         score = (
             PERSONALIZED_GLOBAL_WEIGHT * global_score

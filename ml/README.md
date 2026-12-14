@@ -5,11 +5,10 @@ workspace**. It compares transparent ranking strategies, checks whether a
 snapshot can support collaborative experiments, and evaluates the substitution
 and duplicate-scoring baselines.
 
-These models are not shipped in the normal application. They are not imported
-by FastAPI, do not run in the request path, do not power a frontend surface, and
-do not deploy or persist a serving model. The sole online ranker,
-`baseline-v1`, remains an API-only research preview and a shared reference
-implementation; it has no consumer recommendation UI.
+FastAPI never imports the offline package. The research preview and
+[local member experiment](../docs/recommendations.md#current-product-status)
+share one deterministic online ranker, `baseline-v1`. Offline comparisons
+use that same scorer as their reference and deploy no models.
 
 ## Current evidence
 

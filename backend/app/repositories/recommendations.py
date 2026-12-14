@@ -1,16 +1,15 @@
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 from uuid import UUID
 
-from sqlalchemy import Numeric, case, distinct, exists, func, select
+from sqlalchemy import ARRAY, Numeric, Uuid, any_, case, distinct, exists, func, select
 from sqlalchemy import cast as sql_cast
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, load_only
 
-from app.catalog_names import normalize_catalog_name
 from app.core.config import settings
 from app.models import (
-    Ingredient,
+    IngredientCatalogName,
     PreferenceEvent,
     RecipeIngredient,
     RecipeRating,
@@ -51,7 +50,19 @@ _STAPLE_NAMES = frozenset(
 )
 
 
-def recommendation_ingredient_measure(item: RecipeIngredient) -> RecommendationIngredientMeasure:
+class _MeasureRow(NamedTuple):
+    id: UUID
+    ingredient_id: UUID
+    measure_mode: str
+    quantity_min: Decimal | None
+    quantity_max: Decimal | None
+    measurement_unit_id: UUID | None
+    package_size_id: UUID | None
+
+
+def recommendation_ingredient_measure(
+    item: RecipeIngredient | _MeasureRow,
+) -> RecommendationIngredientMeasure:
     """Adapt one validated storage row without using its display label."""
 
     if item.measure_mode == "exact":
@@ -283,7 +294,8 @@ def _personalized_shortlist_statement(
             RecipeVersion.id == RecipeIngredient.recipe_version_id,
         )
         .where(
-            RecipeIngredient.recipe_version_id.in_(source_recipe_version_ids),
+            RecipeIngredient.recipe_version_id
+            == any_(sql_cast(list(source_recipe_version_ids), ARRAY(Uuid))),
             publicly_readable_recipe_version_filter(),
         )
         .subquery()
@@ -434,6 +446,10 @@ def _load_shortlist(
         else BaselineNormalization()
     )
     global_ids = tuple(cast(UUID, row[0]) for row in global_rows)
+    # A short page already contains every eligible ID. In that case an
+    # overlap query cannot add a candidate, and scoring defines the final order.
+    if len(global_ids) < capacity:
+        return global_ids, normalization
     personalized_ids: tuple[UUID, ...] = ()
     if source_recipe_version_ids:
         personalized_capacity = capacity // _PERSONALIZED_LANE_DIVISOR
@@ -489,14 +505,11 @@ def _load_candidate_details(
             event_aggregates.c.recipe_version_id == RecipeVersion.id,
         )
         .where(
-            RecipeVersion.id.in_(recipe_version_ids),
+            RecipeVersion.id == any_(sql_cast(list(recipe_version_ids), ARRAY(Uuid))),
             publicly_readable_recipe_version_filter(),
             current_recipe_version_filter(),
         )
-        .options(
-            *recipe_card_load_options(),
-            selectinload(RecipeVersion.ingredients),
-        )
+        .options(load_only(RecipeVersion.id, RecipeVersion.title, RecipeVersion.version_number))
         .order_by(
             func.lower(func.btrim(RecipeVersion.title)),
             func.btrim(RecipeVersion.title),
@@ -504,21 +517,39 @@ def _load_candidate_details(
             RecipeVersion.id,
         )
     )
+    rows = tuple(session.execute(statement))
+    if not rows:
+        return ()
+    # Preserve every structured occurrence in display order without building
+    # ORM ingredient objects or loading card relationships for the whole shortlist.
+    measures: dict[UUID, list[RecommendationIngredientMeasure]] = {row[0].id: [] for row in rows}
+    occurrences = (
+        select(
+            RecipeIngredient.recipe_version_id,
+            RecipeIngredient.id,
+            RecipeIngredient.ingredient_id,
+            RecipeIngredient.measure_mode,
+            RecipeIngredient.quantity_min,
+            RecipeIngredient.quantity_max,
+            RecipeIngredient.measurement_unit_id,
+            RecipeIngredient.package_size_id,
+        )
+        .where(RecipeIngredient.recipe_version_id == any_(sql_cast(list(measures), ARRAY(Uuid))))
+        .order_by(RecipeIngredient.recipe_version_id, RecipeIngredient.display_order)
+    )
+    for version_id, *values in session.execute(occurrences):
+        measures[version_id].append(recommendation_ingredient_measure(_MeasureRow(*values)))
     return tuple(
         RecommendationCandidateData(
             recipe=recipe,
-            ingredient_measures=tuple(
-                recommendation_ingredient_measure(item) for item in recipe.ingredients
-            ),
+            ingredient_measures=tuple(measures[recipe.id]),
             rating_sum=int(rating_sum),
             rating_count=int(rating_count),
             save_count=int(save_count),
             fork_count=int(fork_count),
             view_count=int(view_count),
         )
-        for recipe, rating_sum, rating_count, save_count, fork_count, view_count in session.execute(
-            statement
-        )
+        for recipe, rating_sum, rating_count, save_count, fork_count, view_count in rows
     )
 
 
@@ -529,29 +560,52 @@ def _load_historical_sources(
 
     if not recipe_version_ids:
         return (), frozenset()
+    # Return at most one row per exact source, even for long ingredient lists.
+    ids = RecipeIngredient.ingredient_id
     statement = (
-        select(RecipeVersion.id, Ingredient.id, Ingredient.canonical_name)
+        select(
+            RecipeVersion.id,
+            func.array_agg(ids).filter(ids.is_not(None)),
+            func.array_agg(ids).filter(IngredientCatalogName.normalized_name.in_(_STAPLE_NAMES)),
+        )
         .outerjoin(RecipeIngredient, RecipeIngredient.recipe_version_id == RecipeVersion.id)
-        .outerjoin(Ingredient, Ingredient.id == RecipeIngredient.ingredient_id)
+        .outerjoin(IngredientCatalogName, IngredientCatalogName.canonical_ingredient_id == ids)
         .where(
-            RecipeVersion.id.in_(recipe_version_ids),
+            RecipeVersion.id == any_(sql_cast(list(recipe_version_ids), ARRAY(Uuid))),
             publicly_readable_recipe_version_filter(),
         )
+        .group_by(RecipeVersion.id)
     )
-    ingredients: dict[UUID, set[UUID]] = {}
+    ingredients: dict[UUID, frozenset[UUID]] = {}
     staples: set[UUID] = set()
-    for version_id, ingredient_id, canonical_name in session.execute(statement):
-        ids = ingredients.setdefault(version_id, set())
-        if ingredient_id is not None:
-            ids.add(ingredient_id)
-            if normalize_catalog_name(canonical_name) in _STAPLE_NAMES:
-                staples.add(ingredient_id)
+    for version_id, ingredient_ids, staple_ids in session.execute(statement):
+        ingredients[version_id] = frozenset(ingredient_ids or ())
+        staples.update(staple_ids or ())
     sources = tuple(
-        BaselineSource(version_id, frozenset(ingredients[version_id]))
+        BaselineSource(version_id, ingredients[version_id])
         for version_id in recipe_version_ids
         if version_id in ingredients
     )
     return sources, frozenset(staples)
+
+
+def current_public_recommendation_cards(
+    session: Session, recipe_version_ids: tuple[UUID, ...]
+) -> dict[UUID, RecipeVersion]:
+    """Hydrate only the ranked winners and recheck their exact current identity in bulk."""
+
+    if not recipe_version_ids:
+        return {}
+    statement = (
+        select(RecipeVersion)
+        .where(
+            RecipeVersion.id.in_(recipe_version_ids),
+            publicly_readable_recipe_version_filter(),
+            current_recipe_version_filter(),
+        )
+        .options(*recipe_card_load_options())
+    )
+    return {recipe.id: recipe for recipe in session.scalars(statement)}
 
 
 def current_public_recommendation_ids(
