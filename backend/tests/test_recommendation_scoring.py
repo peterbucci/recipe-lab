@@ -95,3 +95,30 @@ def test_member_filter_precedes_limit_and_keeps_preview_scores_and_ties() -> Non
     )
     personal = score_baseline_recommendations(data, 1, personal_only=True)
     assert personal.items == (preview.items[1],)
+
+
+def test_equal_strength_matches_keep_the_strongest_overlap_then_signal_order() -> None:
+    saved = UUID(int=41)
+    rated = UUID(int=42)
+    viewed = UUID(int=43)
+    data = BaselineScoringInput(
+        candidates=(
+            _candidate(51, CHICKEN, PASTA),
+            _candidate(52, SALT, PASTA),
+            _candidate(53, PASTA),
+        ),
+        historical_sources=(
+            BaselineSource(saved, frozenset({SALT, PASTA})),
+            BaselineSource(rated, frozenset({CHICKEN, PASTA})),
+            BaselineSource(viewed, frozenset({SALT, PASTA})),
+        ),
+        saved_recipe_version_ids=frozenset({saved}),
+        ratings=(BaselineProfileRating(rated, 5),),
+        events=(BaselineProfileEvent(viewed, "view", None),),
+    )
+    result = score_baseline_recommendations(data, 4, personal_only=True)
+    assert [(item.recipe_version_id.int, item.reason_code) for item in result.items] == [
+        (51, "similar_rated"),
+        (52, "similar_saved"),
+        (53, "similar_saved"),
+    ]

@@ -446,6 +446,10 @@ def _load_shortlist(
         else BaselineNormalization()
     )
     global_ids = tuple(cast(UUID, row[0]) for row in global_rows)
+    # A short page already contains every eligible ID. In that case an
+    # overlap query cannot add a candidate, and scoring defines the final order.
+    if len(global_ids) < capacity:
+        return global_ids, normalization
     personalized_ids: tuple[UUID, ...] = ()
     if source_recipe_version_ids:
         personalized_capacity = capacity // _PERSONALIZED_LANE_DIVISOR

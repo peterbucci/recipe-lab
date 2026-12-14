@@ -304,14 +304,28 @@ def _best_ingredient_match(
     sources: tuple[_PositiveSource, ...],
     ingredients_by_recipe: dict[UUID, frozenset[UUID]],
     source_indexes: dict[UUID, list[int]],
+    source_groups: list[int],
 ) -> _IngredientMatch | None:
     # Both sides are sets, so each matched source index adds one shared ingredient.
     overlaps: Counter[int] = Counter()
     for ingredient in candidate_ingredients:
         overlaps.update(source_indexes.get(ingredient, ()))
+    # With equal source size and signal strength, more overlap always wins.
+    # Earlier source indexes break ties by signal kind and version ID.
+    winners: dict[int, int] = {}
+    for index, overlap in overlaps.items():
+        group = source_groups[index]
+        previous = winners.get(group)
+        if (
+            previous is None
+            or overlap > overlaps[previous]
+            or (overlap == overlaps[previous] and index < previous)
+        ):
+            winners[group] = index
     best: _IngredientMatch | None = None
     best_key: tuple[Decimal, int, Decimal, int, int] | None = None
-    for index, overlap in overlaps.items():
+    for index in winners.values():
+        overlap = overlaps[index]
         source = sources[index]
         source_size = len(ingredients_by_recipe[source.recipe_version_id])
         union_size = len(candidate_ingredients) + source_size - overlap
@@ -393,8 +407,12 @@ def score_baseline_recommendations(
     )
     personalized = bool(usable_sources)
     source_indexes: dict[UUID, list[int]] = {}
+    group_ids: dict[tuple[Decimal, int], int] = {}
+    source_groups: list[int] = []
     for index, source in enumerate(usable_sources):
-        for ingredient in ingredients_by_recipe[source.recipe_version_id]:
+        ids = ingredients_by_recipe[source.recipe_version_id]
+        source_groups.append(group_ids.setdefault((source.strength, len(ids)), len(group_ids)))
+        for ingredient in ids:
             source_indexes.setdefault(ingredient, []).append(index)
 
     maximum_save_count = (
@@ -434,6 +452,7 @@ def score_baseline_recommendations(
                 usable_sources,
                 ingredients_by_recipe,
                 source_indexes,
+                source_groups,
             )
         best_match = matches_by_ingredients[candidate_ingredients]
         ingredient_similarity = best_match.score if best_match is not None else _ZERO

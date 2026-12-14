@@ -181,6 +181,19 @@ def test_personalized_lane_precedes_global_lane_and_global_rows_fill_capacity() 
     assert "LIMIT 1" in _literal_sql(session.personalized_statement)
 
 
+def test_short_global_page_already_contains_every_eligible_candidate() -> None:
+    session = _ShortlistSession()
+    shortlist, normalization = repository._load_shortlist(
+        cast(Session, session),
+        user_id=USER_ID,
+        source_recipe_version_ids=(UUID(int=47),),
+        capacity=4,
+    )
+    assert shortlist == (FIRST_ID, SECOND_ID, THIRD_ID)
+    assert normalization.maximum_save_count == 8
+    assert session.personalized_statement is None
+
+
 def test_shortlist_policy_version_is_explicit_and_stable() -> None:
     assert repository.RECOMMENDATION_SHORTLIST_POLICY == "baseline-v1-shortlist-v1"
 
