@@ -168,7 +168,7 @@ def test_reviewed_database_manifest_matches_every_account_linked_mapper() -> Non
     assert MANIFEST_SCHEMA_VERSION == "2"
     assert MANIFEST_REVIEW_REFERENCE == (
         "RCP-33E / GitHub issue #93; RCP-53A / GitHub issue #246; RCP-53B / GitHub issue #247; "
-        "RCP-59A / GitHub issue #277"
+        "RCP-59A / GitHub issue #277; RCP-43B / GitHub issue #268"
     )
     assert _manifest_findings(Base.metadata, _relationship_locators()) == []
 
@@ -241,9 +241,11 @@ def test_non_database_manifest_classifies_every_required_artifact_surface() -> N
         "encrypted_database_backups",
         "external_oidc_provider_account",
         "fitted_recommender_process_state",
+        "member_recommendation_download",
         "observed_recommender_snapshots",
         "operator_cli_and_support_exports",
         "raw_operational_access_logs_and_traces",
+        "recommendation_display_receipts",
         "source_and_release_packages",
         "user_uploaded_files_and_derivatives",
     }

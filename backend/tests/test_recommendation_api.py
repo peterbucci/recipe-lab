@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings, get_settings
 from app.models import (
     PreferenceEvent,
     RecipeIngredient,
@@ -33,6 +34,7 @@ from tests.member_session import (
     authenticate_client,
     create_member_credentials,
 )
+from tests.recommendation_support import set_recommendation_choices
 
 DATASET_ID = "recipe-lab-demo-v1"
 CARROT_ROOT_ID = seed_uuid(
@@ -161,8 +163,11 @@ def recommendation_client(
     test_member_credentials: MemberCredentials,
 ) -> Iterator[TestClient]:
     with application_with_database(seeded_api_engine) as application:
+        settings = Settings(app_environment="local", member_recommendations_enabled=True)
+        application.dependency_overrides[get_settings] = lambda: settings
         with TestClient(application) as client:
             authenticate_client(client, test_member_credentials)
+            set_recommendation_choices(client)
             yield client
 
 
@@ -682,10 +687,8 @@ def test_openapi_documents_the_bounded_read_only_recommendation_contract(
         "Every request uses aggregate activity for publicly readable current recipe editions."
         in operation["description"]
     )
-    assert (
-        "Signed-in personalization additionally uses only the active member's private history"
-        in (operation["description"])
-    )
+    assert "Only opted-in local members" in operation["description"]
+    assert "Other requests load no private history." in operation["description"]
     assert operation["x-recipe-lab-classification"] == "research_experimental"
     assert operation["x-recipe-lab-consumer-evidence"] == ["ml/docs/models.md"]
     responses = operation["responses"]

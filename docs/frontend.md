@@ -313,6 +313,8 @@ Internal technical terms are fine in code and engineering documentation when the
 
 In the [local recommendation experiment](recommendations.md#current-product-status), the home page composes the recommendations adapter with the existing browse cards. **Why this recipe?** explains the matching action in plain language. The card links to the exact suggested version. Ordinary browse links still open the current version.
 
+**For you settings** separates personal suggestions and shared contribution. Both start off. The shelf keeps Featured in place while loading and uses the same [display checks](recommendations.md#what-counts-as-a-display) for both lists. With local collection enabled, an acknowledged personal card supports **Not interested** and **Undo**. The settings dialog lists hidden recipes and provides a private download even after personalization is disabled.
+
 ## Frontend architecture checks
 
 The repository includes automated checks for the boundaries described here. They cover things such as:

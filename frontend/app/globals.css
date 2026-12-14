@@ -24,6 +24,7 @@
 @import "./styles/features/authoring.css";
 @import "./styles/features/staff-workspace.css";
 @import "./styles/features/home.css";
+@import "./styles/features/recommendation-settings.css";
 @import "./styles/features/member-dashboard.css";
 @import "./styles/features/connections.css";
 @import "./styles/features/catalog.css";

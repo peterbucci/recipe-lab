@@ -92,6 +92,10 @@ both require the complete readiness gate to pass before fitting.
 
 ## Observed-data warning
 
+For local PostgreSQL fixtures, only events from each synthetic member's
+current [shared model opt-in window](docs/evaluation.md#snapshot-and-privacy-contract)
+are eligible. The simulated cohort requires no accounts or member activity.
+
 The `snapshot` command is a disposable local research tool, not a production
 export path. Do not point it at production or real-member data until Recipe Lab
 has an artifact registry that binds derived data to account deletion and a

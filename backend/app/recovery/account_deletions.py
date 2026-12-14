@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Final, Literal
 from uuid import UUID
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -40,6 +40,9 @@ from app.models import (
     RecipeReport,
     RecipeSave,
     RecipeVersionPublication,
+    RecommendationDismissal,
+    RecommendationExposure,
+    RecommendationSettings,
     User,
     UserSession,
 )
@@ -345,6 +348,9 @@ def _verify_deleted_members(
         RecipeSave.user_id.in_(user_ids),
         RecipeRating.user_id.in_(user_ids),
         PreferenceEvent.user_id.in_(user_ids),
+        RecommendationSettings.user_id.in_(user_ids),
+        RecommendationExposure.user_id.in_(user_ids),
+        RecommendationDismissal.user_id.in_(user_ids),
         CatalogCurator.user_id.in_(user_ids),
         CommunityModerator.user_id.in_(user_ids),
         AbuseRateLimitBucket.account_user_id.in_(user_ids),
@@ -587,6 +593,11 @@ def replay_deletion_ledger(
             session,
             [(refreshed_by_id[entry.user_id], entry.deleted_at) for entry in replayed_entries],
         )
+
+    # The deletion ledger cannot prove which pilot opt-ins or dismissals were revoked
+    # after the backup. Never reactivate them or their signing keys on an isolated restore.
+    for model in (RecommendationExposure, RecommendationDismissal, RecommendationSettings):
+        session.execute(delete(model))
 
     return DeletionReplayResult(
         absent_count=absent_count,

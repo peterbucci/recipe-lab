@@ -418,6 +418,44 @@
         "title": "DemoStatusResponse",
         "type": "object"
       },
+      "DismissalExport": {
+        "properties": {
+          "dismissed_at": {
+            "format": "date-time",
+            "title": "Dismissed At",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "recipe_id": {
+            "format": "uuid",
+            "title": "Recipe Id",
+            "type": "string"
+          },
+          "recipe_version_id": {
+            "format": "uuid",
+            "title": "Recipe Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipe_id",
+          "recipe_version_id",
+          "reason",
+          "dismissed_at"
+        ],
+        "title": "DismissalExport",
+        "type": "object"
+      },
       "DuplicateIngredientCatalogRequest": {
         "additionalProperties": false,
         "properties": {
@@ -627,6 +665,64 @@
           "display"
         ],
         "title": "ExactMeasureResponse",
+        "type": "object"
+      },
+      "ExposureExport": {
+        "properties": {
+          "artifact_version": {
+            "title": "Artifact Version",
+            "type": "string"
+          },
+          "contribute": {
+            "title": "Contribute",
+            "type": "boolean"
+          },
+          "displayed_at": {
+            "format": "date-time",
+            "title": "Displayed At",
+            "type": "string"
+          },
+          "policy": {
+            "title": "Policy",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "recipe_version_id": {
+            "format": "uuid",
+            "title": "Recipe Version Id",
+            "type": "string"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          },
+          "undone_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undone At"
+          }
+        },
+        "required": [
+          "position",
+          "strategy",
+          "artifact_version",
+          "policy",
+          "recipe_version_id",
+          "contribute",
+          "displayed_at",
+          "undone_at"
+        ],
+        "title": "ExposureExport",
         "type": "object"
       },
       "FeaturedRecipeListResponse": {
@@ -901,6 +997,32 @@
           "service"
         ],
         "title": "HealthResponse",
+        "type": "object"
+      },
+      "HiddenRecommendation": {
+        "properties": {
+          "recipe_id": {
+            "format": "uuid",
+            "title": "Recipe Id",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "recipe_id",
+          "title"
+        ],
+        "title": "HiddenRecommendation",
         "type": "object"
       },
       "IngredientCatalogItem": {
@@ -2201,6 +2323,18 @@
             "title": "Mode",
             "type": "string"
           },
+          "receipt": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt"
+          },
           "strategy": {
             "const": "baseline-v1",
             "title": "Strategy",
@@ -2216,7 +2350,8 @@
           "version",
           "mode",
           "strategy",
-          "items"
+          "items",
+          "receipt"
         ],
         "title": "MemberRecommendationsResponse",
         "type": "object"
@@ -6632,6 +6767,178 @@
         "title": "RecipeVisibilityUpdateRequest",
         "type": "object"
       },
+      "RecommendationChoices": {
+        "additionalProperties": false,
+        "properties": {
+          "contribute": {
+            "title": "Contribute",
+            "type": "boolean"
+          },
+          "personalized": {
+            "title": "Personalized",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "personalized",
+          "contribute"
+        ],
+        "title": "RecommendationChoices",
+        "type": "object"
+      },
+      "RecommendationDisplay": {
+        "additionalProperties": false,
+        "properties": {
+          "position": {
+            "exclusiveMaximum": 4.0,
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "receipt": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Receipt",
+            "type": "string"
+          },
+          "recipe_version_id": {
+            "format": "uuid",
+            "title": "Recipe Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "receipt",
+          "position",
+          "recipe_version_id"
+        ],
+        "title": "RecommendationDisplay",
+        "type": "object"
+      },
+      "RecommendationExport": {
+        "description": "One member's private pilot data. Never include a receipt or signing material.",
+        "properties": {
+          "contribute": {
+            "title": "Contribute",
+            "type": "boolean"
+          },
+          "contribution_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contribution Since"
+          },
+          "dismissals": {
+            "items": {
+              "$ref": "#/components/schemas/DismissalExport"
+            },
+            "maxItems": 100,
+            "title": "Dismissals",
+            "type": "array"
+          },
+          "exposures": {
+            "items": {
+              "$ref": "#/components/schemas/ExposureExport"
+            },
+            "maxItems": 100,
+            "title": "Exposures",
+            "type": "array"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "personalized": {
+            "title": "Personalized",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "personalized",
+          "contribute",
+          "contribution_since",
+          "updated_at",
+          "exposures",
+          "dismissals",
+          "page",
+          "has_more"
+        ],
+        "title": "RecommendationExport",
+        "type": "object"
+      },
+      "RecommendationFeedback": {
+        "additionalProperties": false,
+        "properties": {
+          "position": {
+            "exclusiveMaximum": 4.0,
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "taste",
+                  "seen",
+                  "diet"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "receipt": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Receipt",
+            "type": "string"
+          },
+          "recipe_version_id": {
+            "format": "uuid",
+            "title": "Recipe Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "receipt",
+          "position",
+          "recipe_version_id"
+        ],
+        "title": "RecommendationFeedback",
+        "type": "object"
+      },
       "RecommendationReasonCode": {
         "enum": [
           "similar_saved",
@@ -6689,6 +6996,67 @@
           "ingredient_similarity"
         ],
         "title": "RecommendationScoreBreakdown",
+        "type": "object"
+      },
+      "RecommendationSettingsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "collection_enabled": {
+            "title": "Collection Enabled",
+            "type": "boolean"
+          },
+          "contribute": {
+            "title": "Contribute",
+            "type": "boolean"
+          },
+          "featured_receipt": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Featured Receipt"
+          },
+          "featured_version_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Featured Version Ids",
+            "type": "array"
+          },
+          "hidden": {
+            "items": {
+              "$ref": "#/components/schemas/HiddenRecommendation"
+            },
+            "title": "Hidden",
+            "type": "array"
+          },
+          "personalized": {
+            "title": "Personalized",
+            "type": "boolean"
+          },
+          "revision": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "personalized",
+          "contribute",
+          "revision",
+          "collection_enabled",
+          "hidden",
+          "featured_receipt",
+          "featured_version_ids"
+        ],
+        "title": "RecommendationSettingsResponse",
         "type": "object"
       },
       "RecommendationWeightsResponse": {
@@ -10891,6 +11259,647 @@
         "x-recipe-lab-reachability": "active"
       }
     },
+    "/api/my/recommendations/dismissals": {
+      "post": {
+        "operationId": "dismiss_recommendation_api_my_recommendations_dismissals_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendationFeedback"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid member session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Pilot unavailable or request not allowed."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid, stale or unacknowledged display."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The raw request body exceeds the configured maximum size."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid pilot request."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A durable account, identity, or network rate limit was exceeded."
+          }
+        },
+        "summary": "Dismiss Recommendation",
+        "tags": [
+          "recommendations"
+        ],
+        "x-recipe-lab-classification": "active_consumer",
+        "x-recipe-lab-consumer-evidence": [
+          "frontend/features/recommendations/recommendations-api.ts"
+        ],
+        "x-recipe-lab-external-consumer-status": "unknown_pending",
+        "x-recipe-lab-reachability": "active"
+      }
+    },
+    "/api/my/recommendations/dismissals/{recipe_id}": {
+      "delete": {
+        "operationId": "remove_dismissal_api_my_recommendations_dismissals__recipe_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recipe_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recipe Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Quoted revision from the latest settings response.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Quoted revision from the latest settings response.",
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid member session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Pilot unavailable or request not allowed."
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The session or settings revision changed."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The raw request body exceeds the configured maximum size."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid pilot request."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A durable account, identity, or network rate limit was exceeded."
+          }
+        },
+        "summary": "Remove Dismissal",
+        "tags": [
+          "recommendations"
+        ],
+        "x-recipe-lab-classification": "active_consumer",
+        "x-recipe-lab-consumer-evidence": [
+          "frontend/features/recommendations/recommendations-api.ts"
+        ],
+        "x-recipe-lab-external-consumer-status": "unknown_pending",
+        "x-recipe-lab-reachability": "active"
+      }
+    },
+    "/api/my/recommendations/displays": {
+      "post": {
+        "operationId": "acknowledge_display_api_my_recommendations_displays_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendationDisplay"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid member session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Pilot unavailable or request not allowed."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid, stale or unacknowledged display."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The raw request body exceeds the configured maximum size."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid pilot request."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A durable account, identity, or network rate limit was exceeded."
+          }
+        },
+        "summary": "Acknowledge Display",
+        "tags": [
+          "recommendations"
+        ],
+        "x-recipe-lab-classification": "active_consumer",
+        "x-recipe-lab-consumer-evidence": [
+          "frontend/features/recommendations/recommendations-api.ts"
+        ],
+        "x-recipe-lab-external-consumer-status": "unknown_pending",
+        "x-recipe-lab-reachability": "active"
+      }
+    },
+    "/api/my/recommendations/export": {
+      "get": {
+        "operationId": "export_recommendations_api_my_recommendations_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationExport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid member session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Pilot unavailable or request not allowed."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The raw request body exceeds the configured maximum size."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid pilot request."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A durable account, identity, or network rate limit was exceeded."
+          }
+        },
+        "summary": "Export Recommendations",
+        "tags": [
+          "recommendations"
+        ],
+        "x-recipe-lab-classification": "active_consumer",
+        "x-recipe-lab-consumer-evidence": [
+          "frontend/features/recommendations/recommendations-api.ts"
+        ],
+        "x-recipe-lab-external-consumer-status": "unknown_pending",
+        "x-recipe-lab-reachability": "active"
+      }
+    },
+    "/api/my/recommendations/settings": {
+      "get": {
+        "operationId": "get_recommendation_settings_api_my_recommendations_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid member session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Pilot unavailable or request not allowed."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The raw request body exceeds the configured maximum size."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid pilot request."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A durable account, identity, or network rate limit was exceeded."
+          }
+        },
+        "summary": "Get Recommendation Settings",
+        "tags": [
+          "recommendations"
+        ],
+        "x-recipe-lab-classification": "active_consumer",
+        "x-recipe-lab-consumer-evidence": [
+          "frontend/features/recommendations/recommendations-api.ts"
+        ],
+        "x-recipe-lab-external-consumer-status": "unknown_pending",
+        "x-recipe-lab-reachability": "active"
+      },
+      "put": {
+        "operationId": "update_recommendation_settings_api_my_recommendations_settings_put",
+        "parameters": [
+          {
+            "description": "Quoted revision from the latest settings response.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Quoted revision from the latest settings response.",
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendationChoices"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A valid member session is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Pilot unavailable or request not allowed."
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The session or settings revision changed."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The raw request body exceeds the configured maximum size."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid pilot request."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A durable account, identity, or network rate limit was exceeded."
+          }
+        },
+        "summary": "Update Recommendation Settings",
+        "tags": [
+          "recommendations"
+        ],
+        "x-recipe-lab-classification": "active_consumer",
+        "x-recipe-lab-consumer-evidence": [
+          "frontend/features/recommendations/recommendations-api.ts"
+        ],
+        "x-recipe-lab-external-consumer-status": "unknown_pending",
+        "x-recipe-lab-reachability": "active"
+      }
+    },
     "/api/my/saved-recipes": {
       "get": {
         "operationId": "my_saved_recipe_library_api_my_saved_recipes_get",
@@ -13818,7 +14827,7 @@
     },
     "/api/recommendations": {
       "get": {
-        "description": "Research-preview API only. Home uses a separate member endpoint. Ranks recipe versions with the deterministic baseline-v1 quality, popularity, and canonical-ingredient similarity formula. Every request uses aggregate activity for publicly readable current recipe editions. Signed-in personalization additionally uses only the active member's private history; signed-out requests load no account-specific history.",
+        "description": "Research-preview API only. Home uses a separate member endpoint. Ranks recipe versions with the deterministic baseline-v1 quality, popularity, and canonical-ingredient similarity formula. Every request uses aggregate activity for publicly readable current recipe editions. Only opted-in local members receive personalized results based on their own history. Other requests load no private history.",
         "operationId": "get_recommendations_api_recommendations_get",
         "parameters": [
           {

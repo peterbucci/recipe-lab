@@ -4,10 +4,12 @@ from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import Settings, get_settings
 from app.models import PreferenceEvent, RecipeDraft, RecipeRating, RecipeSave, RecipeVersion, User
 from app.seeds.identifiers import seed_uuid
 from tests.application import application_with_database
@@ -16,6 +18,7 @@ from tests.member_session import (
     authenticate_client,
     create_member_credentials,
 )
+from tests.recommendation_support import set_recommendation_choices
 
 DATASET_ID = "recipe-lab-demo-v1"
 CARROT_ROOT_ID = seed_uuid(
@@ -245,6 +248,13 @@ def test_member_scoped_state_and_idempotency_are_isolated_by_member_and_operatio
 def test_each_signed_in_recommendation_profile_uses_only_that_members_history(
     member_activity_api: MemberActivityApi,
 ) -> None:
+    application = member_activity_api.member_a.app
+    assert isinstance(application, FastAPI)
+    settings = Settings(app_environment="local", member_recommendations_enabled=True)
+    application.dependency_overrides[get_settings] = lambda: settings
+    for client in (member_activity_api.member_a, member_activity_api.member_b):
+        set_recommendation_choices(client)
+
     assert (
         member_activity_api.member_a.put(
             f"/api/recipes/{CARROT_ROOT_ID}/save",

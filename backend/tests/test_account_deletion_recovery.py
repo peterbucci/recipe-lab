@@ -20,8 +20,12 @@ from app.models import (
     USER_STATUS_SUSPENDED,
     Recipe,
     RecipeDraft,
+    RecipeEdition,
     RecipeLineage,
     RecipeVersion,
+    RecommendationDismissal,
+    RecommendationExposure,
+    RecommendationSettings,
     User,
 )
 from app.recovery import account_deletions as recovery
@@ -41,6 +45,7 @@ from app.recovery.account_deletions import (
 )
 from app.repositories.account_lifecycle import lock_account_deletion_ledger_writer
 from app.services.account_lifecycle import tombstone_member_from_durable_deletion_evidence
+from tests.database import session_with_outer_rollback
 
 COVERED_THROUGH = datetime(2026, 8, 29, 18, 0, 0, 123456, tzinfo=UTC)
 DELETED_AT = COVERED_THROUGH - timedelta(days=1, minutes=5)
@@ -568,6 +573,68 @@ def test_replay_handles_deletable_deleted_and_absent_members_without_losing_publ
     assert retained_recipe.owner_user_id is None
     assert retained_recipe.attributed_author_user_id == ACTIVE_USER_ID
     assert retained_recipe.current_recipe_version_id == version_id
+
+
+def test_recovery_does_not_restore_stale_pilot_opt_ins_or_undone_dismissals(
+    seeded_api_engine: Engine, tmp_path: Path
+) -> None:
+    with session_with_outer_rollback(seeded_api_engine) as session:
+        session.add(_active_user(ACTIVE_USER_ID))
+        session.flush()
+        edition = session.scalars(select(RecipeEdition).limit(1)).one()
+        session.add_all(
+            [
+                RecommendationSettings(
+                    user_id=ACTIVE_USER_ID,
+                    personalized=True,
+                    contribute=True,
+                    contribution_since=DELETED_AT,
+                ),
+                RecommendationExposure(
+                    user_id=ACTIVE_USER_ID,
+                    receipt_id=uuid4(),
+                    position=0,
+                    strategy="baseline-v1",
+                    artifact_version="baseline-v1",
+                    policy="local-v1",
+                    recipe_version_id=edition.recipe_version_id,
+                ),
+                RecommendationDismissal(
+                    user_id=ACTIVE_USER_ID,
+                    recipe_id=edition.recipe_id,
+                    recipe_version_id=edition.recipe_version_id,
+                ),
+            ]
+        )
+        session.flush()
+        prepared = _prepared(tmp_path)
+        with pytest.raises(DeletionLedgerError):
+            replay_deletion_ledger(session, prepared, expected_database_name="another_database")
+        assert session.get(RecommendationSettings, ACTIVE_USER_ID) is not None
+
+        # No deleted members, but the backup might predate an opt-out or an Undo.
+        replay_deletion_ledger(session, prepared, expected_database_name=_database_name(session))
+        assert session.get(User, ACTIVE_USER_ID) is not None
+        for model in (RecommendationSettings, RecommendationExposure, RecommendationDismissal):
+            assert session.scalar(select(func.count()).select_from(model)) == 0
+
+
+def test_private_pilot_residue_blocks_tombstone_verification(
+    db_session: Session, tmp_path: Path
+) -> None:
+    db_session.add(_deleted_user(DELETED_USER_ID))
+    db_session.flush()
+    db_session.add(RecommendationSettings(user_id=DELETED_USER_ID))
+    db_session.flush()
+    with pytest.raises(DeletionLedgerError):
+        export_deletion_ledger(db_session, tmp_path / "invalid.json")
+    with pytest.raises(DeletionLedgerError):
+        replay_deletion_ledger(
+            db_session,
+            _prepared(tmp_path, _entry(DELETED_USER_ID)),
+            expected_database_name=_database_name(db_session),
+        )
+    assert db_session.get(RecommendationSettings, DELETED_USER_ID) is not None
 
 
 def test_replay_preflights_every_entry_before_mutation_and_fails_all(

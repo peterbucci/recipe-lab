@@ -24,10 +24,25 @@ const otherMember = { status: "authenticated", user: catalog } as const;
 const featured = { items: [original({ title: "Garlic Chicken" })] };
 const pasta = { ...fork(), title: "Garlic Pasta" };
 const request = vi.fn<typeof fetch>();
+const settingsRequest = vi.fn<typeof fetch>();
+const settings = {
+  revision: "a".repeat(64),
+  personalized: true, contribute: false, collection_enabled: false,
+  hidden: [], featured_receipt: null, featured_version_ids: [],
+};
+const tracked = {
+  ...settings, collection_enabled: true,
+  featured_receipt: "featured", featured_version_ids: [featured.items[0].id],
+};
+const empty = () => new Response(null, { status: 204 });
 
-function response(mode: "disabled" | "featured" | "for_you" = "for_you", title = pasta.title) {
+function response(
+  mode: "disabled" | "featured" | "for_you" = "for_you",
+  title = pasta.title,
+  receipt: string | null = null,
+) {
   return Response.json({
-    version: 1,
+    version: 1, receipt,
     strategy: "baseline-v1",
     mode,
     items: mode === "for_you"
@@ -46,13 +61,15 @@ function SessionControls() {
   );
 }
 
-function renderShelf(initialSession: AuthSession = member, enabled = true) {
-  render(
-    <AuthSessionProvider initialSession={initialSession}>
-      <HomeRecipeShelf enabled={enabled} featured={featured} />
-      <SessionControls />
-    </AuthSessionProvider>,
-  );
+async function renderShelf(initialSession: AuthSession = member, enabled = true) {
+  await act(async () => {
+    render(
+      <AuthSessionProvider initialSession={initialSession}>
+        <HomeRecipeShelf enabled={enabled} featured={featured} />
+        <SessionControls />
+      </AuthSessionProvider>,
+    );
+  });
 }
 
 function forYou() {
@@ -68,10 +85,16 @@ function expectFeatured() {
 
 beforeEach(() => {
   request.mockReset();
-  vi.stubGlobal("fetch", request);
+  settingsRequest.mockReset().mockImplementation(async () => Response.json(settings));
+  vi.stubGlobal("fetch", (path: string, options: RequestInit) =>
+    path === "/api/my/recommendations/settings"
+      ? settingsRequest(path, options) : request(path, options));
+  document.cookie = "recipe_lab_csrf=test-token; path=/";
 });
 
 afterEach(() => {
+  document.cookie = "recipe_lab_csrf=; Max-Age=0; path=/";
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -85,6 +108,7 @@ describe("Home recipe shelf", () => {
     );
     expect(html).toContain("Garlic Chicken");
     expect(html).not.toContain("For you");
+    expect(settingsRequest).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -104,6 +128,7 @@ describe("Home recipe shelf", () => {
     expect(onRecoverableError).not.toHaveBeenCalled();
     expectFeatured();
     expect(forYou()).toHaveAttribute("aria-pressed", "false");
+    expect(settingsRequest).toHaveBeenCalledOnce();
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -113,7 +138,8 @@ describe("Home recipe shelf", () => {
     [{ status: "onboarding_required", user: alice }, true],
     [{ ...member, temporary: true }, true],
   ] satisfies [AuthSession, boolean][])("keeps discovery public for %o with enabled=%s", async (session, enabled) => {
-    await act(async () => renderShelf(session, enabled));
+    await renderShelf(session, enabled);
+    expect(settingsRequest).not.toHaveBeenCalled();
     expectFeatured();
     expect(screen.queryByRole("button", { name: "For you" })).not.toBeInTheDocument();
     expect(request).not.toHaveBeenCalled();
@@ -123,7 +149,7 @@ describe("Home recipe shelf", () => {
     const user = userEvent.setup();
     const pending = Promise.withResolvers<Response>();
     request.mockReturnValueOnce(pending.promise);
-    renderShelf();
+    await renderShelf();
     const grid = screen.getByRole("list", { name: "Featured recipes" });
     const heading = screen.getByRole("heading", { level: 1 });
     expect(screen.getByRole("button", { name: "Featured", pressed: true })).toBeVisible();
@@ -157,6 +183,7 @@ describe("Home recipe shelf", () => {
     expect(fetchRecipeViewerStates).toHaveBeenLastCalledWith([pasta.id], expect.any(AbortSignal));
     const reason = screen.getByRole("button", { name: "Why this recipe?" });
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    await user.tab(); // For you settings
     await user.tab(); // View all
     await user.tab(); // Thumbnail info comes before the source and save controls.
     expect(reason).toHaveFocus();
@@ -178,7 +205,7 @@ describe("Home recipe shelf", () => {
   it("keeps the explanation visible when the pointer moves from the icon to the tip", async () => {
     const user = userEvent.setup();
     request.mockResolvedValueOnce(response());
-    renderShelf();
+    await renderShelf();
     expect(screen.queryByRole("button", { name: "Why this recipe?" })).not.toBeInTheDocument();
     await user.click(forYou());
     const reason = await screen.findByRole("button", { name: "Why this recipe?" });
@@ -200,7 +227,7 @@ describe("Home recipe shelf", () => {
   it("toggles the explanation on tap and dismisses it on an outside tap", async () => {
     const user = userEvent.setup();
     request.mockResolvedValueOnce(response());
-    renderShelf();
+    await renderShelf();
     await user.click(forYou());
     const reason = await screen.findByRole("button", { name: "Why this recipe?" });
     const tap = (target: Element) => user.pointer({ keys: "[TouchA]", target });
@@ -219,7 +246,7 @@ describe("Home recipe shelf", () => {
     request.mockResolvedValueOnce(response("featured"))
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
       .mockResolvedValueOnce(response());
-    renderShelf();
+    await renderShelf();
 
     fireEvent.click(forYou());
     expect(await screen.findByText(/No matches yet/)).toHaveAttribute("role", "status");
@@ -240,7 +267,7 @@ describe("Home recipe shelf", () => {
     request.mockImplementationOnce((_input, init) => new Promise((_resolve, reject) => {
       init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
     }));
-    renderShelf();
+    await renderShelf();
     fireEvent.click(forYou());
     await act(async () => vi.advanceTimersByTimeAsync(1_500));
     expect(screen.getByText(/couldn't load suggestions/)).toBeVisible();
@@ -250,7 +277,7 @@ describe("Home recipe shelf", () => {
 
   it("removes the optional switch on rollback and preserves keyboard focus", async () => {
     request.mockResolvedValueOnce(response("disabled"));
-    renderShelf();
+    await renderShelf();
     forYou().focus();
     await userEvent.keyboard("{Enter}");
     expect(screen.queryByRole("group", { name: "Choose recipes" })).not.toBeInTheDocument();
@@ -262,9 +289,9 @@ describe("Home recipe shelf", () => {
     const delayed = Promise.withResolvers<Response>();
     request.mockReturnValueOnce(delayed.promise)
       .mockResolvedValueOnce(response("for_you", "Fresh Salsa"));
-    renderShelf();
+    await renderShelf();
     fireEvent.click(forYou());
-    fireEvent.click(screen.getByText("Switch accounts"));
+    await act(async () => { fireEvent.click(screen.getByText("Switch accounts")); });
     expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true);
     expectFeatured();
     fireEvent.click(forYou());
@@ -276,13 +303,15 @@ describe("Home recipe shelf", () => {
 
   it.each(["switch", "sign out", "expiry"])("clears a visible suggestion on %s", async (change) => {
     request.mockResolvedValueOnce(response());
-    renderShelf();
+    await renderShelf();
     fireEvent.click(forYou());
     expect(await screen.findByText("Garlic Pasta")).toBeVisible();
     if (change === "expiry") {
       act(() => { window.dispatchEvent(new Event(AUTH_SESSION_EXPIRED_EVENT)); });
     } else {
-      fireEvent.click(screen.getByText(change === "switch" ? "Switch accounts" : "Sign out"));
+      await act(async () => {
+        fireEvent.click(screen.getByText(change === "switch" ? "Switch accounts" : "Sign out"));
+      });
     }
     expectFeatured();
     if (change !== "switch") {
@@ -293,7 +322,7 @@ describe("Home recipe shelf", () => {
 
   it("clears a suspended tab and checks its session on resume before offering For you", async () => {
     request.mockResolvedValueOnce(response()).mockResolvedValueOnce(Response.json(otherMember));
-    renderShelf();
+    await renderShelf();
     fireEvent.click(forYou());
     expect(await screen.findByText("Garlic Pasta")).toBeVisible();
     act(() => { window.dispatchEvent(new Event("pagehide")); });
@@ -304,5 +333,280 @@ describe("Home recipe shelf", () => {
     ]);
     expectFeatured();
     expect(forYou()).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
+async function advance(ms: number) {
+  await act(() => vi.advanceTimersByTimeAsync(ms));
+}
+
+function keyboardFocus(link: HTMLElement) {
+  // jsdom doesn't implement keyboard modality for :focus-visible on links.
+  const matches = link.matches.bind(link);
+  vi.spyOn(link, "matches").mockImplementation((selector) =>
+    selector === ":focus-visible" ? document.activeElement === link : matches(selector));
+  act(() => link.focus());
+}
+
+function captureVisibility() {
+  vi.useFakeTimers();
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const observers = new Map<Element, (ratio: number) => void>();
+  const queued: number[] = [];
+  vi.stubGlobal("IntersectionObserver", class {
+    card?: Element;
+    constructor(private emit: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
+    takeRecords() {
+      return queued.splice(0).map((ratio) => ({ isIntersecting: ratio > 0, intersectionRatio: ratio }));
+    }
+    observe(card: Element) {
+      this.card = card;
+      observers.set(card, (ratio) => this.emit([{
+        target: card, isIntersecting: ratio > 0, intersectionRatio: ratio,
+      }]));
+    }
+    disconnect() {
+      if (this.card) observers.delete(this.card);
+    }
+  });
+  return {
+    observers, focused, queued,
+    show(ratio: number, position = 0) {
+      const card = screen.getByRole("list").children[position];
+      const emit = observers.get(card);
+      if (!emit) throw new Error("Expected an observed recipe.");
+      emit(ratio);
+    },
+  };
+}
+
+describe("Recommendation pilot controls and estimated displays", () => {
+  it("leaves serving and collection off until the member opts in and clears cards on opt-out", async () => {
+    const user = userEvent.setup();
+    const off = { ...settings, personalized: false };
+    settingsRequest.mockResolvedValueOnce(Response.json(off))
+      .mockResolvedValueOnce(Response.json(settings)).mockResolvedValueOnce(Response.json(off));
+    await renderShelf();
+    expect(screen.queryByRole("button", { name: "For you" })).not.toBeInTheDocument();
+    expect(request).not.toHaveBeenCalled();
+
+    const toggle = async () => {
+      await user.click(screen.getByRole("button", { name: "For you settings" }));
+      await user.click(screen.getByRole("checkbox", { name: "Personalize recipe suggestions" }));
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+    };
+    await toggle();
+    request.mockResolvedValueOnce(response());
+    await user.click(forYou());
+    expect(await screen.findByText("Garlic Pasta")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Not interested/ })).not.toBeInTheDocument();
+    await toggle();
+    expectFeatured();
+    expect(screen.queryByRole("button", { name: "For you" })).not.toBeInTheDocument();
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the settings slot mounted while waiting for the member's choices", async () => {
+    const pending = Promise.withResolvers<Response>();
+    settingsRequest.mockReturnValueOnce(pending.promise);
+    await renderShelf();
+    const slot = screen.getByRole("region", { name: "Featured recipes" })
+      .querySelector(".home-shelf-settings");
+    expect(slot).toBeEmptyDOMElement();
+    expectFeatured();
+    expect(request).not.toHaveBeenCalled();
+    await act(async () => pending.resolve(Response.json(settings)));
+    expect(slot).toContainElement(screen.getByRole("button", { name: "For you settings" }));
+    expect(forYou()).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("discards delayed preferences after an account switch", async () => {
+    const old = Promise.withResolvers<Response>();
+    settingsRequest.mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce(Response.json({ ...settings, personalized: false }));
+    await renderShelf();
+    await act(async () => { fireEvent.click(screen.getByText("Switch accounts")); });
+    expect(settingsRequest.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    await act(async () => old.resolve(Response.json(tracked)));
+    expectFeatured();
+    expect(screen.queryByRole("button", { name: "For you" })).not.toBeInTheDocument();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("never acknowledges stale Featured positions or collects while disabled", async () => {
+    const { observers } = captureVisibility();
+    settingsRequest.mockResolvedValueOnce(Response.json({ ...tracked, featured_version_ids: [pasta.id] }));
+    await renderShelf();
+    expect(observers.size).toBe(0);
+    await act(async () => { fireEvent.click(screen.getByText("Switch accounts")); });
+    request.mockResolvedValueOnce(response("for_you", pasta.title, "unexpected"));
+    await act(async () => { fireEvent.click(forYou()); });
+    expect(observers.size).toBe(0);
+    await advance(2000);
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("requires a continuous active second at 50% visibility, including Featured", async () => {
+    const { show, focused } = captureVisibility();
+    settingsRequest.mockResolvedValueOnce(Response.json(tracked));
+    request.mockResolvedValueOnce(empty());
+    await renderShelf();
+    show(0.49);
+    await advance(1200);
+    show(0.5);
+    await advance(700);
+    show(0.4);
+    show(1);
+    await advance(600);
+    focused.mockReturnValue(false);
+    fireEvent.blur(window);
+    await advance(1200);
+    focused.mockReturnValue(true);
+    fireEvent.focus(window);
+    await advance(999);
+    expect(request).not.toHaveBeenCalled();
+    await advance(1);
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0][0]).toBe("/api/my/recommendations/displays");
+    expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({
+      receipt: "featured", recipe_version_id: featured.items[0].id, position: 0,
+    });
+    expect(screen.queryByRole("button", { name: /Not interested/ })).not.toBeInTheDocument();
+  });
+
+  it("starts a fresh second after queued exit and re-entry at the threshold", async () => {
+    const { show, queued } = captureVisibility();
+    settingsRequest.mockResolvedValueOnce(Response.json(tracked));
+    request.mockResolvedValueOnce(empty());
+    await renderShelf();
+    show(1);
+    queued.push(0.49, 0.5);
+    await advance(1999);
+    expect(request).not.toHaveBeenCalled();
+    await advance(1);
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("does not count time underneath settings or when keyboard focus has left the card", async () => {
+    const { show, observers } = captureVisibility();
+    settingsRequest.mockResolvedValueOnce(Response.json(tracked));
+    request.mockResolvedValueOnce(empty());
+    await renderShelf();
+    const link = screen.getByRole("link", { name: "Garlic Chicken" });
+    show(0.2);
+    keyboardFocus(link);
+    await advance(900);
+    act(() => forYou().focus());
+    await advance(1000);
+    show(1);
+    await advance(900);
+    fireEvent.click(screen.getByRole("button", { name: "For you settings" }));
+    expect(observers.size).toBe(0);
+    await advance(1200);
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    show(1);
+    await advance(999);
+    expect(request).not.toHaveBeenCalled();
+    await advance(1);
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("does not count a clicked card that retains focus after scrolling away", async () => {
+    const { show } = captureVisibility();
+    settingsRequest.mockResolvedValueOnce(Response.json(tracked));
+    request.mockResolvedValueOnce(empty());
+    await renderShelf();
+    const link = screen.getByRole("link", { name: "Garlic Chicken" });
+    show(1);
+    fireEvent.pointerDown(link);
+    act(() => link.focus());
+    await advance(900);
+    show(0);
+    expect(link).toHaveFocus();
+    await advance(1200);
+    expect(request).not.toHaveBeenCalled();
+    show(0.5);
+    await advance(1000);
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("preserves a dismissal if preferences changed in a different tab", async () => {
+    settingsRequest.mockResolvedValueOnce(Response.json({
+      ...tracked, hidden: [{ recipe_id: pasta.recipe_id, title: pasta.title }],
+    }));
+    request.mockResolvedValueOnce(response("for_you", pasta.title, "ordered"))
+      .mockResolvedValueOnce(new Response(null, { status: 412 }));
+    await renderShelf();
+    await act(async () => { fireEvent.click(forYou()); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Undo" })); });
+    expect(screen.getByRole("alert")).toHaveTextContent(/Settings changed/);
+    expect(screen.queryByRole("link", { name: pasta.title })).not.toBeInTheDocument();
+  });
+
+  it("acknowledges only the focused position, hides that stable recipe, and offers Undo in place", async () => {
+    const { show } = captureVisibility();
+    settingsRequest.mockResolvedValueOnce(Response.json(tracked));
+    const confirmation = Promise.withResolvers<Response>();
+    request.mockResolvedValueOnce(Response.json({
+      version: 1, strategy: "baseline-v1", mode: "for_you", receipt: "ordered",
+      items: [
+        { recipe: featured.items[0], reason_code: "similar_rated" },
+        { recipe: pasta, reason_code: "similar_saved" },
+      ],
+    })).mockReturnValueOnce(confirmation.promise)
+      .mockResolvedValueOnce(empty()).mockResolvedValueOnce(empty());
+    await renderShelf();
+    await act(async () => { fireEvent.click(forYou()); });
+    show(0.2, 0);
+    show(0.2, 1);
+    const link = screen.getByRole("link", { name: "Garlic Pasta" });
+    keyboardFocus(link);
+    await advance(999);
+    expect(request).toHaveBeenCalledOnce();
+    await advance(1);
+    expect(request).toHaveBeenCalledTimes(2);
+    const evidence = { receipt: "ordered", recipe_version_id: pasta.id, position: 1 };
+    expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toEqual(evidence);
+    expect(screen.queryByRole("button", { name: /Not interested/ })).not.toBeInTheDocument();
+    await act(async () => confirmation.resolve(empty()));
+    const dismiss = screen.getByRole("button", { name: /Not interested in Garlic Pasta/ });
+    await act(async () => { dismiss.focus(); fireEvent.click(dismiss); });
+    expect(request.mock.calls[2][0]).toBe("/api/my/recommendations/dismissals");
+    expect(JSON.parse(String(request.mock.calls[2][1]?.body))).toEqual(evidence);
+    expect(link).not.toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    const undo = screen.getByRole("button", { name: "Undo" });
+    expect(undo).toHaveFocus();
+    await act(async () => { fireEvent.click(undo); });
+    expect(request.mock.calls[3][0]).toBe(`/api/my/recommendations/dismissals/${pasta.recipe_id}`);
+    expect(request.mock.calls[3][1]?.method).toBe("DELETE");
+    expect(new Headers(request.mock.calls[3][1]?.headers).get("If-Match"))
+      .toBe(`"${tracked.revision}"`);
+    expect(screen.getByRole("link", { name: "Garlic Pasta" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Not interested/ })).not.toBeInTheDocument();
+  });
+
+  it.each([[503, 2], [409, 1]])("bounds retries for HTTP %i", async (status, calls) => {
+    const { show } = captureVisibility();
+    settingsRequest.mockResolvedValueOnce(Response.json(tracked));
+    request.mockImplementation(async () => new Response(null, { status }));
+    await renderShelf();
+    show(1);
+    await advance(1000);
+    expect(request).toHaveBeenCalledOnce();
+    await advance(3000);
+    expect(request).toHaveBeenCalledTimes(calls);
+    if (calls === 2) expect(request.mock.calls[0][1]?.body).toBe(request.mock.calls[1][1]?.body);
+  });
+
+  it("cancels pending display timers on suspension", async () => {
+    const { show } = captureVisibility();
+    settingsRequest.mockResolvedValueOnce(Response.json(tracked));
+    await renderShelf();
+    show(1);
+    await advance(900);
+    act(() => { window.dispatchEvent(new Event("pagehide")); });
+    await advance(1500);
+    expect(request).not.toHaveBeenCalled();
   });
 });

@@ -227,6 +227,36 @@ OPERATION_CONTRACTS: dict[tuple[str, str], OperationContract] = {
         "active_consumer",
         "frontend/features/recommendations/recommendations-api.ts",
     ),
+    ("GET", "/api/my/recommendations/settings"): _operation(
+        "get_recommendation_settings_api_my_recommendations_settings_get",
+        "active_consumer",
+        "frontend/features/recommendations/recommendations-api.ts",
+    ),
+    ("PUT", "/api/my/recommendations/settings"): _operation(
+        "update_recommendation_settings_api_my_recommendations_settings_put",
+        "active_consumer",
+        "frontend/features/recommendations/recommendations-api.ts",
+    ),
+    ("POST", "/api/my/recommendations/displays"): _operation(
+        "acknowledge_display_api_my_recommendations_displays_post",
+        "active_consumer",
+        "frontend/features/recommendations/recommendations-api.ts",
+    ),
+    ("POST", "/api/my/recommendations/dismissals"): _operation(
+        "dismiss_recommendation_api_my_recommendations_dismissals_post",
+        "active_consumer",
+        "frontend/features/recommendations/recommendations-api.ts",
+    ),
+    ("DELETE", "/api/my/recommendations/dismissals/{recipe_id}"): _operation(
+        "remove_dismissal_api_my_recommendations_dismissals__recipe_id__delete",
+        "active_consumer",
+        "frontend/features/recommendations/recommendations-api.ts",
+    ),
+    ("GET", "/api/my/recommendations/export"): _operation(
+        "export_recommendations_api_my_recommendations_export_get",
+        "active_consumer",
+        "frontend/features/recommendations/recommendations-api.ts",
+    ),
     ("GET", "/api/my/follow-stats"): _operation(
         "my_follow_stats_api_my_follow_stats_get",
         "active_consumer",

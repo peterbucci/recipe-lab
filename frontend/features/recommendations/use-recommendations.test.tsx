@@ -48,7 +48,9 @@ function parseCard(value: unknown) {
 }
 
 const ITEM = { recipe: "pasta", reason_code: "similar_saved" };
-const MATCH = { version: 1, mode: "for_you", strategy: "baseline-v1", items: [ITEM] };
+const MATCH = {
+  version: 1, mode: "for_you", strategy: "baseline-v1", items: [ITEM], receipt: null,
+};
 const EMPTY = { ...MATCH, mode: "featured", items: [] };
 const FULL_SHELF = [
   "similar_saved",
@@ -119,6 +121,12 @@ describe("member recommendation reads", () => {
     { strategy: "learned" },
     { mode: "disabled" },
     { mode: "featured" },
+    { receipt: undefined },
+    { receipt: " " },
+    { receipt: "x".repeat(2049) },
+    { receipt: 42 },
+    { receipt: "token", items: [] },
+    { receipt: "token", mode: "disabled", items: [] },
     { items: null },
     { items: [null] },
     { items: [{ ...ITEM, reason_code: "Because of your private history" }] },

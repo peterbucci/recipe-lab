@@ -407,7 +407,13 @@ The research preview and member experiment share the same online scoring bounds.
 
 **Default:** `0` (off)
 
-For the [synthetic walkthrough](../recommendations.md#try-the-shelf-locally), set `MEMBER_RECOMMENDATIONS_ENABLED=1` and `APP_ENVIRONMENT=local` on both services. The switch is unavailable in production and the public sandbox. To stop the experiment, unset the flag and restart the services. This flag leaves the separate research preview unchanged.
+For the [synthetic walkthrough](../recommendations.md#try-the-shelf-locally), set `MEMBER_RECOMMENDATIONS_ENABLED=1` and `APP_ENVIRONMENT=local` on both services. The switch is unavailable in production and the public sandbox. To stop the experiment, unset the flag and restart the services. The research preview uses only public aggregates unless this flag is active and the member has enabled personalization.
+
+## `RECOMMENDATION_COLLECTION_ENABLED`
+
+**Owner** is the backend. The default is `0` (off).
+
+Use `1` only for the [isolated synthetic walkthrough](../recommendations.md#choices-and-enrollment). Collection also requires local mode, the member experiment, a disabled sandbox and the signed-in member's personalization choice. Disabling collection stops receipt issuance, acknowledgements and new dismissals. Personal suggestions and the independent contribution choice still work. Run the [retention command](../recommendations.md#retention-and-comparison) even with collection off.
 
 ## `RECOMMENDATION_MAX_CANDIDATES`
 
@@ -777,7 +783,7 @@ A setting that is unused by the current product may still be part of a supported
 | Abuse/network           | `ABUSE_RATE_LIMIT_SECRET`, `INTERNAL_NETWORK_SIGNAL_SECRET`, `INTERNAL_NETWORK_SIGNAL_TTL_SECONDS`, `ABUSE_RATE_LIMIT_*`                                                                                       |
 | Reverse-proxy trust     | `TRUSTED_PROXY_CIDRS`, `TRUSTED_PROXY_PROOF_SECRET`                                                                                                                                                           |
 | Sandbox supervision     | `SANDBOX_SUPERVISOR_HEARTBEAT_PATH`, `SANDBOX_SUPERVISOR_HEARTBEAT_TTL_SECONDS`                                                                                                                               |
-| Recommendations         | `MEMBER_RECOMMENDATIONS_ENABLED`, `RECOMMENDATION_MAX_CANDIDATES`, `RECOMMENDATION_MAX_PROFILE_RECORDS`                                                                                                        |
+| Recommendations         | `MEMBER_RECOMMENDATIONS_ENABLED`, `RECOMMENDATION_COLLECTION_ENABLED`, `RECOMMENDATION_MAX_CANDIDATES`, `RECOMMENDATION_MAX_PROFILE_RECORDS`                                                                                                        |
 | Frontend backend origin | `RECIPE_API_URL`, compatibility `NEXT_PUBLIC_API_URL`                                                                                                                                                          |
 | Local Compose DB        | `POSTGRES_IMAGE`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT`                                                                                                                         |
 | Tests                   | `TEST_DATABASE_URL`                                                                                                                                                                                            |

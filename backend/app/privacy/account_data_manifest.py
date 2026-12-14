@@ -13,7 +13,7 @@ from typing import Final
 MANIFEST_SCHEMA_VERSION: Final[str] = "2"
 MANIFEST_REVIEW_REFERENCE: Final[str] = (
     "RCP-33E / GitHub issue #93; RCP-53A / GitHub issue #246; RCP-53B / GitHub issue #247; "
-    "RCP-59A / GitHub issue #277"
+    "RCP-59A / GitHub issue #277; RCP-43B / GitHub issue #268"
 )
 
 
@@ -491,6 +491,52 @@ DATABASE_TABLE_POLICIES: Final[tuple[DatabaseTablePolicy, ...]] = (
             "Behavioral signals are private account state and are not needed for public topology."
         ),
         embedded_content_columns="request_fingerprint",
+    ),
+    _table(
+        "recommendation_settings",
+        "user_id personalized contribute contribution_since receipt_key updated_at",
+        foreign_keys=("recommendation_settings(user_id)->users(id)",),
+        column_disposition=DataDisposition.DELETE,
+        scope=(
+            "Keep independent choices until changed or the account is deleted. Export the "
+            "choices and timestamps to the owner. Never export the per-member receipt key. "
+            "Reset all pilot choices on isolated database recovery."
+        ),
+        rationale="Deletion and recovery replay must erase both consent and signing authority.",
+        embedded_content_columns="receipt_key",
+    ),
+    _table(
+        "recommendation_exposures",
+        "user_id receipt_id position strategy artifact_version policy recipe_version_id "
+        "contribute displayed_at undone_at id",
+        foreign_keys=(
+            "recommendation_exposures(user_id)->users(id)",
+            "recommendation_exposures(recipe_version_id)->recipe_versions(id)",
+        ),
+        column_disposition=DataDisposition.DELETE,
+        scope=(
+            "Expire estimated displays after 30 days. Delete earlier on account deletion or "
+            "isolated recovery. Only unexpired display details enter the owner's private export."
+        ),
+        rationale=(
+            "A position acknowledged as visible supports a bounded comparison. Receipt IDs "
+            "deduplicate retries and stay internal. The pilot never records raw history here."
+        ),
+    ),
+    _table(
+        "recommendation_dismissals",
+        "user_id recipe_id recipe_version_id reason dismissed_at",
+        foreign_keys=(
+            "recommendation_dismissals(user_id)->users(id)",
+            "recommendation_dismissals(recipe_id,recipe_version_id)"
+            "->recipe_editions(recipe_id,recipe_version_id)",
+        ),
+        column_disposition=DataDisposition.DELETE,
+        scope=(
+            "Export to the owner until Undo, removal, account deletion or isolated recovery. "
+            "Keep the exact edition and an optional reason code, never free text."
+        ),
+        rationale="A member's explicit instruction to hide a stable recipe outlives the display.",
     ),
     _table(
         "recipe_draft_categories",
@@ -1215,6 +1261,33 @@ DATABASE_TABLE_POLICIES: Final[tuple[DatabaseTablePolicy, ...]] = (
 
 
 NON_DATABASE_ARTIFACT_POLICIES: Final[tuple[ArtifactPolicy, ...]] = (
+    ArtifactPolicy(
+        key="recommendation_display_receipts",
+        kind=ArtifactKind.BROWSER_STORAGE,
+        locations=("Active Home shelf in browser memory",),
+        account_data="Expiring display receipt for an ordered set of exact recipe editions.",
+        disposition=DataDisposition.DELETE,
+        timing="Discard on account or shelf change. The server rejects receipts after 15 minutes.",
+        required_control=(
+            "Bind to the authenticated member. Do not persist receipts in browser storage, "
+            "logs, analytics, URLs or exports."
+        ),
+        rationale="Only the current member may acknowledge their displayed positions.",
+    ),
+    ArtifactPolicy(
+        key="member_recommendation_download",
+        kind=ArtifactKind.FILE,
+        locations=("Member-requested download in the member's browser",),
+        account_data="Choices, unexpired estimated displays and current dismissals.",
+        disposition=DataDisposition.RETAIN,
+        timing="The member controls retention of downloaded copies. Keep no server-side copy.",
+        required_control=(
+            "Return only the current member's data with private no-store caching. Exclude "
+            "signing material, receipts and raw history. Discard incomplete downloads on "
+            "account changes."
+        ),
+        rationale="A member can inspect their own pilot data independently of shared training.",
+    ),
     ArtifactPolicy(
         key="browser_auth_cookies",
         kind=ArtifactKind.BROWSER_STORAGE,

@@ -15,6 +15,7 @@ from app.api.routes import (
     recipe_libraries,
     recipe_publications,
     recipes,
+    recommendation_pilot,
     recommendations,
 )
 from app.api.sandbox import require_active_sandbox
@@ -47,3 +48,4 @@ api_router.include_router(moderation.router, tags=["recipe moderation"])
 api_router.include_router(recipes.router, tags=["recipes"])
 api_router.include_router(interactions.router, tags=["interactions"])
 api_router.include_router(recommendations.router, tags=["recommendations"])
+api_router.include_router(recommendation_pilot.router, tags=["recommendations"])

@@ -91,6 +91,7 @@ _MODERATION_ACTION_PATH = re.compile(
     rf"^/api/moderation/recipe-reports/{_IDENTIFIER_PATH_PART}/actions$"
 )
 _INTERACTION_PATH = re.compile(rf"^/api/recipes/{_IDENTIFIER_PATH_PART}/(?:view|save|rating)$")
+_DISMISSAL_PATH = re.compile(rf"^/api/my/recommendations/dismissals/{_IDENTIFIER_PATH_PART}$")
 _FOLLOW_PATH = re.compile(rf"^/api/cooks/{_IDENTIFIER_PATH_PART}/follow$")
 
 RATE_LIMIT_ROUTE_POLICIES: tuple[RateLimitRoutePolicy, ...] = (
@@ -167,8 +168,14 @@ RATE_LIMIT_ROUTE_POLICIES: tuple[RateLimitRoutePolicy, ...] = (
         name="interaction",
         operation="interaction",
         methods=frozenset({"DELETE", "POST", "PUT"}),
-        exact_paths=frozenset(),
-        path_patterns=(_INTERACTION_PATH, _FOLLOW_PATH),
+        exact_paths=frozenset(
+            {
+                "/api/my/recommendations/settings",
+                "/api/my/recommendations/displays",
+                "/api/my/recommendations/dismissals",
+            }
+        ),
+        path_patterns=(_INTERACTION_PATH, _FOLLOW_PATH, _DISMISSAL_PATH),
         account_limit_setting="rate_limit_interaction_account",
         network_limit_setting="rate_limit_interaction_network",
     ),

@@ -136,6 +136,11 @@ from app.models.recipe_duplicate import (
     RecipeDuplicatePreflight,
 )
 from app.models.recipe_fingerprint import RecipeStructuralFingerprint
+from app.models.recommendation_pilot import (
+    RecommendationDismissal,
+    RecommendationExposure,
+    RecommendationSettings,
+)
 from app.models.sandbox import SandboxGeneration
 from app.models.social import UserFollow
 from app.models.user import (
@@ -274,6 +279,9 @@ __all__ = [
     "RECIPE_REPORT_REASON_RIGHTS",
     "RECIPE_REPORT_REASON_SPAM",
     "RECIPE_REPORT_REASONS",
+    "RecommendationDismissal",
+    "RecommendationExposure",
+    "RecommendationSettings",
     "RATE_LIMIT_DIMENSION_ACCOUNT",
     "RATE_LIMIT_DIMENSION_IDENTITY",
     "RATE_LIMIT_DIMENSION_NETWORK",

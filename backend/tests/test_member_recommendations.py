@@ -21,9 +21,16 @@ from app.testing.recommendation_fixtures import seed_recommendation_examples
 from tests.application import application_with_database
 from tests.conftest import isolated_postgres_engine, make_alembic_config
 from tests.member_session import authenticate_client, create_member_credentials
+from tests.recommendation_support import set_recommendation_choices
 
 PATH = "/api/my/recommendations"
-FEATURED = {"version": 1, "strategy": "baseline-v1", "mode": "featured", "items": []}
+FEATURED = {
+    "version": 1,
+    "strategy": "baseline-v1",
+    "mode": "featured",
+    "items": [],
+    "receipt": None,
+}
 
 
 @pytest.fixture(scope="module")
@@ -48,6 +55,7 @@ def test_member_cards_require_an_onboarded_session_and_an_enabled_local_experime
     unfinished = create_member_credentials(engine, user_id=uuid4(), handle=None)
     member = create_member_credentials(engine, user_id=uuid4(), handle="shelf_member")
     monkeypatch.delenv("MEMBER_RECOMMENDATIONS_ENABLED", raising=False)
+    monkeypatch.delenv("RECOMMENDATION_COLLECTION_ENABLED", raising=False)
     settings = Settings(app_environment="local")
 
     def unexpected_ranking(*args: object, **kwargs: object) -> None:
@@ -66,11 +74,17 @@ def test_member_cards_require_an_onboarded_session_and_an_enabled_local_experime
         assert "Cookie" in response.headers["vary"]
         settings.member_recommendations_enabled = True
         assert settings.research.member_recommendations_enabled
+        assert not settings.research.recommendation_collection_enabled
+        settings.recommendation_collection_enabled = True
+        assert settings.research.recommendation_collection_enabled
         settings.app_environment = "production"
+        assert not settings.research.recommendation_collection_enabled
+        assert client.get(f"{PATH}/settings").status_code == 403
         assert client.get(PATH).json() == {**FEATURED, "mode": "disabled"}
         settings.app_environment = "local"
         settings.sandbox_enabled = True
         assert not settings.research.member_recommendations_enabled
+        assert not settings.research.recommendation_collection_enabled
 
 
 def test_member_cards_use_only_the_current_session_and_public_card_fields(
@@ -79,10 +93,15 @@ def test_member_cards_use_only_the_current_session_and_public_card_fields(
     engine, chicken, pasta = member_catalog
     alice = create_member_credentials(engine, user_id=uuid4(), handle="shelf_alice")
     bob = create_member_credentials(engine, user_id=uuid4(), handle="shelf_bob")
-    settings = Settings(app_environment="local", member_recommendations_enabled=True)
+    settings = Settings(
+        app_environment="local",
+        member_recommendations_enabled=True,
+        recommendation_collection_enabled=False,
+    )
     with application_with_database(engine) as app, TestClient(app) as client:
         app.dependency_overrides[get_settings] = lambda: settings
         authenticate_client(client, alice)
+        set_recommendation_choices(client)
         assert client.get(PATH).json() == FEATURED
         for limit in (0, 5):
             assert client.get(PATH, params={"limit": limit}).status_code == 422
@@ -111,6 +130,7 @@ def test_member_cards_use_only_the_current_session_and_public_card_fields(
         assert exact["recipe_id"] == top["recipe_id"]
         assert client.get(PATH, params={"limit": 1}).json()["items"] == body["items"][:1]
         authenticate_client(client, bob)
+        set_recommendation_choices(client)
         assert client.get(PATH, params={"user_id": str(alice.user_id)}).json() == FEATURED
         client.cookies.clear()
         assert client.get(PATH).status_code == 401
@@ -127,7 +147,11 @@ def test_card_withdrawn_during_hydration_is_dropped_without_replacement(
         with Session(engine) as session, session.begin():
             chicken, pasta = seed_recommendation_examples(session)
         member = create_member_credentials(engine, user_id=uuid4(), handle="shelf_reader")
-        settings = Settings(app_environment="local", member_recommendations_enabled=True)
+        settings = Settings(
+            app_environment="local",
+            member_recommendations_enabled=True,
+            recommendation_collection_enabled=True,
+        )
 
         def withdraw(
             session: Session, ids: list[UUID]
@@ -146,10 +170,14 @@ def test_card_withdrawn_during_hydration_is_dropped_without_replacement(
         with application_with_database(engine) as app, TestClient(app) as client:
             app.dependency_overrides[get_settings] = lambda: settings
             authenticate_client(client, member)
+            set_recommendation_choices(client)
             client.put(
                 f"/api/recipes/{chicken}/save", headers={"Idempotency-Key": str(uuid4())}
             ).raise_for_status()
-            assert client.get(PATH).json()["items"][0]["recipe"]["id"] == str(pasta)
+            ranked = client.get(PATH).json()
+            assert ranked["items"][0]["recipe"]["id"] == str(pasta)
             monkeypatch.setattr(recommendations, "get_recipe_card_engagement_aggregates", withdraw)
             assert client.get(PATH).json() == FEATURED
             assert client.get(f"/api/recipes/{pasta}").status_code == 404
+            display = {"receipt": ranked["receipt"], "position": 0, "recipe_version_id": str(pasta)}
+            assert client.post(f"{PATH}/displays", json=display).status_code == 409

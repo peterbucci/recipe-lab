@@ -163,6 +163,7 @@
 .home-featured-recipes[data-selectable] .home-content-section__heading {
   align-items: center;
   flex-wrap: wrap;
+  gap: 0.25rem;
 }
 .home-featured-recipes[data-selectable] .home-content-section__title {
   min-width: 8em;
@@ -205,6 +206,66 @@
   background: var(--leaf-dark);
   color: var(--text-on-accent);
 }
+.home-shelf-settings {
+  /* Reserve the switch height while the authenticated settings request resolves. */
+  display: flex;
+  min-height: 2.5rem;
+  margin-left: auto;
+}
+.home-shelf-settings button,
+.home-shelf-hidden button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--leaf-dark);
+  font-size: 0.75rem;
+  font-weight: 650;
+  padding: 0.375rem;
+  min-width: 2.5rem;
+  cursor: pointer;
+}
+.home-shelf-settings button:hover,
+.home-shelf-hidden button:hover {
+  background: var(--leaf-soft);
+}
+.home-shelf-hidden {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+/* Keep the original rank and space for Undo, even in a row of hidden cards. */
+.home-shelf-hidden::before {
+  content: "";
+  grid-area: 1 / 1;
+  aspect-ratio: 1;
+  width: 100%;
+  margin-bottom: 9.5rem;
+}
+.home-shelf-hidden > div {
+  grid-area: 1 / 1;
+  padding: 0.5rem;
+}
+.home-shelf-hidden p {
+  margin: 0;
+}
+.home-shelf-feedback-error {
+  position: absolute;
+  z-index: 3;
+  inset: 2.75rem 0.5rem auto;
+  padding: 0.5rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: 0.75rem;
+}
 .home-shelf-status {
   margin: 0;
   color: var(--muted);
@@ -223,8 +284,8 @@
   width: min(100%, 14rem);
   pointer-events: none;
 }
+.home-shelf-dismiss,
 .home-shelf-reason button {
-  position: relative;
   display: grid;
   place-items: center;
   width: 2.75rem;
@@ -238,6 +299,17 @@
   cursor: help;
   pointer-events: auto;
 }
+.home-shelf-reason button {
+  position: relative;
+}
+.home-shelf-dismiss {
+  position: absolute;
+  z-index: 3;
+  inset: 0 auto auto 0;
+  cursor: pointer;
+}
+.home-shelf-dismiss:hover,
+.home-shelf-dismiss:focus-visible,
 .home-shelf-reason button:hover,
 .home-shelf-reason button:focus-visible,
 .home-shelf-reason:has([role="tooltip"]:not([hidden])) button {
@@ -476,8 +548,16 @@
   .home-featured-recipes:not([data-selectable]) .home-featured-recipes__grid > :nth-child(3) {
     display: none;
   }
-  .home-shelf-switch button {
+  .home-shelf-switch button,
+  .home-shelf-settings button,
+  .home-shelf-hidden button {
     min-height: 2.75rem;
+  }
+  .home-shelf-settings {
+    min-height: 3.125rem;
+  }
+  .home-shelf-settings button {
+    min-width: 2.75rem;
   }
   .home-public-discovery--loading .section-loading__items {
     grid-template-columns: repeat(2, minmax(0, 1fr));

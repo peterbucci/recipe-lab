@@ -23,7 +23,10 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     export = commands.add_parser("export", help="Exclusively export current deletion evidence.")
     export.add_argument("--output", required=True, type=Path)
-    replay = commands.add_parser("replay", help="Replay validated evidence into an isolated DB.")
+    replay = commands.add_parser(
+        "replay",
+        help="Replay evidence and clear the local recommendation pilot in an isolated DB.",
+    )
     replay.add_argument("--ledger", required=True, type=Path)
     replay.add_argument("--expected-sha256", required=True)
     replay.add_argument("--required-covered-through", required=True)

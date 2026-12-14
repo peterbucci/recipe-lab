@@ -41,7 +41,7 @@ The current implementation includes:
 
 ## Recommendation experiments
 
-Featured recipes are the default. In a [local experiment with synthetic accounts](docs/recommendations.md#try-the-shelf-locally), a member can choose **For you** to see up to four recipes and why each matched. The experiment is off by default and unavailable in the portfolio demo and production. The separate research preview still serves `baseline-v1`.
+Featured recipes are the default. In a [local experiment with synthetic accounts](docs/recommendations.md#try-the-shelf-locally), a member can choose **For you** to see up to four recipes and why each matched. The experiment is off by default and unavailable in the portfolio demo and production. Personal suggestions and contributing activity to offline research are separate opt-ins. With synthetic display tracking enabled, members can hide suggestions, undo a dismissal and download their data. The separate research preview still serves `baseline-v1`.
 
 The [offline evaluator](ml/README.md) compares the baseline with content-based, collaborative, and hybrid ranking. The published results use synthetic data and cannot tell us which approach works best for real cooks.
 

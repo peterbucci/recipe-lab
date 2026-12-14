@@ -173,8 +173,11 @@ Valid replay:
 - locks affected accounts in stable order;
 - removes private state from restored active or suspended accounts that were later deleted;
 - verifies tombstones that are already present;
-- safely ignores ledger accounts that do not exist in the older backup; and
+- safely ignores ledger accounts that do not exist in the older backup;
+- clears the local recommendation pilot for every account, even when the ledger is empty; and
 - commits atomically.
+
+The deletion ledger cannot identify opt-outs or undone dismissals made after the backup. Replay therefore removes all local pilot choices and receipt keys, estimated displays and dismissals. Synthetic members must opt in again and reapply any dismissals. This pilot reset leaves active members' cookbook data and ordinary preference events intact. Exporting the ledger does not trigger a reset.
 
 Command output contains only aggregate counts.
 
@@ -219,6 +222,7 @@ Use this order for a persistent restore:
 
 6. **Run account-data verification**
    - run the account-data metadata gate;
+   - verify that `recommendation_settings`, `recommendation_exposures` and `recommendation_dismissals` are empty;
    - run the reviewed deployment-specific identifier-free restored-state verifier.
 
 7. **Run recipe-history integrity checks**

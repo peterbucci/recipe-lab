@@ -567,6 +567,92 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/my/recommendations/dismissals": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Dismiss Recommendation */
+        readonly post: operations["dismiss_recommendation_api_my_recommendations_dismissals_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/my/recommendations/dismissals/{recipe_id}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post?: never;
+        /** Remove Dismissal */
+        readonly delete: operations["remove_dismissal_api_my_recommendations_dismissals__recipe_id__delete"];
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/my/recommendations/displays": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Acknowledge Display */
+        readonly post: operations["acknowledge_display_api_my_recommendations_displays_post"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/my/recommendations/export": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Export Recommendations */
+        readonly get: operations["export_recommendations_api_my_recommendations_export_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/my/recommendations/settings": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Get Recommendation Settings */
+        readonly get: operations["get_recommendation_settings_api_my_recommendations_settings_get"];
+        /** Update Recommendation Settings */
+        readonly put: operations["update_recommendation_settings_api_my_recommendations_settings_put"];
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/my/saved-recipes": {
         readonly parameters: {
             readonly query?: never;
@@ -940,7 +1026,7 @@ export type paths = {
         };
         /**
          * Research preview: get deterministic baseline rankings
-         * @description Research-preview API only. Home uses a separate member endpoint. Ranks recipe versions with the deterministic baseline-v1 quality, popularity, and canonical-ingredient similarity formula. Every request uses aggregate activity for publicly readable current recipe editions. Signed-in personalization additionally uses only the active member's private history; signed-out requests load no account-specific history.
+         * @description Research-preview API only. Home uses a separate member endpoint. Ranks recipe versions with the deterministic baseline-v1 quality, popularity, and canonical-ingredient similarity formula. Every request uses aggregate activity for publicly readable current recipe editions. Only opted-in local members receive personalized results based on their own history. Other requests load no private history.
          */
         readonly get: operations["get_recommendations_api_recommendations_get"];
         readonly put?: never;
@@ -1111,6 +1197,26 @@ export type components = {
             /** Generation Id */
             readonly generation_id?: string | null;
         };
+        /** DismissalExport */
+        readonly DismissalExport: {
+            /**
+             * Dismissed At
+             * Format: date-time
+             */
+            readonly dismissed_at: string;
+            /** Reason */
+            readonly reason: string | null;
+            /**
+             * Recipe Id
+             * Format: uuid
+             */
+            readonly recipe_id: string;
+            /**
+             * Recipe Version Id
+             * Format: uuid
+             */
+            readonly recipe_version_id: string;
+        };
         /** DuplicateIngredientCatalogRequest */
         readonly DuplicateIngredientCatalogRequest: {
             /**
@@ -1186,6 +1292,31 @@ export type components = {
             readonly unit: components["schemas"]["MeasurementUnitSummary"];
             /** Value */
             readonly value: string;
+        };
+        /** ExposureExport */
+        readonly ExposureExport: {
+            /** Artifact Version */
+            readonly artifact_version: string;
+            /** Contribute */
+            readonly contribute: boolean;
+            /**
+             * Displayed At
+             * Format: date-time
+             */
+            readonly displayed_at: string;
+            /** Policy */
+            readonly policy: string;
+            /** Position */
+            readonly position: number;
+            /**
+             * Recipe Version Id
+             * Format: uuid
+             */
+            readonly recipe_version_id: string;
+            /** Strategy */
+            readonly strategy: string;
+            /** Undone At */
+            readonly undone_at: string | null;
         };
         /** FeaturedRecipeListResponse */
         readonly FeaturedRecipeListResponse: {
@@ -1313,6 +1444,16 @@ export type components = {
              * @constant
              */
             readonly status: "ok";
+        };
+        /** HiddenRecommendation */
+        readonly HiddenRecommendation: {
+            /**
+             * Recipe Id
+             * Format: uuid
+             */
+            readonly recipe_id: string;
+            /** Title */
+            readonly title: string | null;
         };
         /** HTTPValidationError */
         readonly HTTPValidationError: {
@@ -1710,6 +1851,8 @@ export type components = {
              * @enum {string}
              */
             readonly mode: "for_you" | "featured" | "disabled";
+            /** Receipt */
+            readonly receipt: string | null;
             /**
              * Strategy
              * @constant
@@ -3374,6 +3517,66 @@ export type components = {
              */
             readonly state: "published" | "author_withdrawn";
         };
+        /** RecommendationChoices */
+        readonly RecommendationChoices: {
+            /** Contribute */
+            readonly contribute: boolean;
+            /** Personalized */
+            readonly personalized: boolean;
+        };
+        /** RecommendationDisplay */
+        readonly RecommendationDisplay: {
+            /** Position */
+            readonly position: number;
+            /** Receipt */
+            readonly receipt: string;
+            /**
+             * Recipe Version Id
+             * Format: uuid
+             */
+            readonly recipe_version_id: string;
+        };
+        /**
+         * RecommendationExport
+         * @description One member's private pilot data. Never include a receipt or signing material.
+         */
+        readonly RecommendationExport: {
+            /** Contribute */
+            readonly contribute: boolean;
+            /** Contribution Since */
+            readonly contribution_since: string | null;
+            /** Dismissals */
+            readonly dismissals: readonly components["schemas"]["DismissalExport"][];
+            /** Exposures */
+            readonly exposures: readonly components["schemas"]["ExposureExport"][];
+            /** Has More */
+            readonly has_more: boolean;
+            /** Page */
+            readonly page: number;
+            /** Personalized */
+            readonly personalized: boolean;
+            /** Updated At */
+            readonly updated_at: string | null;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            readonly user_id: string;
+        };
+        /** RecommendationFeedback */
+        readonly RecommendationFeedback: {
+            /** Position */
+            readonly position: number;
+            /** Reason */
+            readonly reason?: ("taste" | "seen" | "diet") | null;
+            /** Receipt */
+            readonly receipt: string;
+            /**
+             * Recipe Version Id
+             * Format: uuid
+             */
+            readonly recipe_version_id: string;
+        };
         /** @enum {string} */
         readonly RecommendationReasonCode: "similar_saved" | "similar_rated" | "similar_adapted" | "similar_viewed";
         /** RecommendationScoreBreakdown */
@@ -3408,6 +3611,23 @@ export type components = {
              * @description Distinct-user view support normalized against the eligible maximum.
              */
             readonly view_popularity: string;
+        };
+        /** RecommendationSettingsResponse */
+        readonly RecommendationSettingsResponse: {
+            /** Collection Enabled */
+            readonly collection_enabled: boolean;
+            /** Contribute */
+            readonly contribute: boolean;
+            /** Featured Receipt */
+            readonly featured_receipt: string | null;
+            /** Featured Version Ids */
+            readonly featured_version_ids: readonly string[];
+            /** Hidden */
+            readonly hidden: readonly components["schemas"]["HiddenRecommendation"][];
+            /** Personalized */
+            readonly personalized: boolean;
+            /** Revision */
+            readonly revision: string;
         };
         /** RecommendationWeightsResponse */
         readonly RecommendationWeightsResponse: {
@@ -6222,6 +6442,454 @@ export interface operations {
             };
             /** @description A recommendation dependency is temporarily unavailable. */
             readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    readonly dismiss_recommendation_api_my_recommendations_dismissals_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: {
+                readonly "X-CSRF-Token"?: string | null;
+            };
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RecommendationFeedback"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A valid member session is required. */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Pilot unavailable or request not allowed. */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid, stale or unacknowledged display. */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The raw request body exceeds the configured maximum size. */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid pilot request. */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A durable account, identity, or network rate limit was exceeded. */
+            readonly 429: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    readonly remove_dismissal_api_my_recommendations_dismissals__recipe_id__delete: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: {
+                /** @description Quoted revision from the latest settings response. */
+                readonly "If-Match"?: string | null;
+                readonly "X-CSRF-Token"?: string | null;
+            };
+            readonly path: {
+                readonly recipe_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A valid member session is required. */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Pilot unavailable or request not allowed. */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The session or settings revision changed. */
+            readonly 412: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The raw request body exceeds the configured maximum size. */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid pilot request. */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A durable account, identity, or network rate limit was exceeded. */
+            readonly 429: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    readonly acknowledge_display_api_my_recommendations_displays_post: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: {
+                readonly "X-CSRF-Token"?: string | null;
+            };
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RecommendationDisplay"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A valid member session is required. */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Pilot unavailable or request not allowed. */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid, stale or unacknowledged display. */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The raw request body exceeds the configured maximum size. */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid pilot request. */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A durable account, identity, or network rate limit was exceeded. */
+            readonly 429: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    readonly export_recommendations_api_my_recommendations_export_get: {
+        readonly parameters: {
+            readonly query?: {
+                readonly page?: number;
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RecommendationExport"];
+                };
+            };
+            /** @description A valid member session is required. */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Pilot unavailable or request not allowed. */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The raw request body exceeds the configured maximum size. */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid pilot request. */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A durable account, identity, or network rate limit was exceeded. */
+            readonly 429: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    readonly get_recommendation_settings_api_my_recommendations_settings_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RecommendationSettingsResponse"];
+                };
+            };
+            /** @description A valid member session is required. */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Pilot unavailable or request not allowed. */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The raw request body exceeds the configured maximum size. */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid pilot request. */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A durable account, identity, or network rate limit was exceeded. */
+            readonly 429: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    readonly update_recommendation_settings_api_my_recommendations_settings_put: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: {
+                /** @description Quoted revision from the latest settings response. */
+                readonly "If-Match"?: string | null;
+                readonly "X-CSRF-Token"?: string | null;
+            };
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": components["schemas"]["RecommendationChoices"];
+            };
+        };
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RecommendationSettingsResponse"];
+                };
+            };
+            /** @description A valid member session is required. */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Pilot unavailable or request not allowed. */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The session or settings revision changed. */
+            readonly 412: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The raw request body exceeds the configured maximum size. */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid pilot request. */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A durable account, identity, or network rate limit was exceeded. */
+            readonly 429: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

@@ -55,6 +55,11 @@ HOP_HEADERS = frozenset(
         "content-length",
     }
 )
+PILOT_TABLES = (
+    "recommendation_settings",
+    "recommendation_exposures",
+    "recommendation_dismissals",
+)
 TABLES = (
     "users",
     "user_sessions",
@@ -65,6 +70,7 @@ TABLES = (
     "recipe_ratings",
     "user_follows",
     "preference_events",
+    *PILOT_TABLES,
     "recipe_reports",
     "recipe_moderation_cases",
     "ingredient_catalog_requests",
@@ -670,6 +676,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             visitor, identifiers = _populate(first, context)
             old_cookie = "; ".join(f"{cookie.name}={cookie.value}" for cookie in visitor.cookies)
             populated = _database_counts(first)
+            require(
+                all(baseline[table] == populated[table] == 0 for table in PILOT_TABLES),
+                "The portfolio sandbox retained recommendation pilot data.",
+            )
             for table in (
                 "recipe_saves",
                 "recipe_ratings",
