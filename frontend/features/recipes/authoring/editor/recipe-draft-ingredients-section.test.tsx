@@ -171,7 +171,7 @@ describe("RecipeDraftIngredientsSection", () => {
     expect(line).not.toBeNull();
     expect(
       within(line as HTMLElement).getByRole("button", {
-        name: "Edit amount for ingredient 1",
+        name: /^Edit amount for ingredient 1, /,
       }),
     ).toBeVisible();
     const ingredientName = within(line as HTMLElement).getByRole("combobox", {
@@ -250,7 +250,7 @@ describe("RecipeDraftIngredientsSection", () => {
     renderSection({ onReplace });
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Edit amount for ingredient 1" }),
+      screen.getByRole("button", { name: /^Edit amount for ingredient 1, / }),
     );
 
     const editor = screen.getByRole("dialog", {
@@ -284,7 +284,7 @@ describe("RecipeDraftIngredientsSection", () => {
     ).toBeNull();
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Edit amount for ingredient 1" }),
+      screen.getByRole("button", { name: /^Edit amount for ingredient 1, / }),
     );
     fireEvent.keyDown(
       screen.getByRole("dialog", { name: "Amount for ingredient 1" }),
@@ -311,7 +311,7 @@ describe("RecipeDraftIngredientsSection", () => {
     renderSection();
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Edit amount for ingredient 1" }),
+      screen.getByRole("button", { name: /^Edit amount for ingredient 1, / }),
     );
 
     const editor = screen.getByRole("dialog", {
@@ -547,7 +547,7 @@ describe("RecipeDraftIngredientsSection", () => {
     renderSection({ disabled: true });
 
     expect(
-      screen.getByRole("button", { name: "Edit amount for ingredient 1" }),
+      screen.getByRole("button", { name: /^Edit amount for ingredient 1, / }),
     ).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "Ingredient" })).toBeDisabled();
     expect(

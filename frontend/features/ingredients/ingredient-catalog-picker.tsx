@@ -609,7 +609,6 @@ export function IngredientCatalogPicker({
             <button
               className="ingredient-picker__request-action"
               type="button"
-              aria-label="Request missing ingredient"
               aria-controls={`${idPrefix}-request-dialog`}
               aria-haspopup="dialog"
               disabled={disabled}
@@ -617,7 +616,7 @@ export function IngredientCatalogPicker({
                 dispatch({ type: "request-opened" });
               }}
             >
-              <span>Request missing ingredient</span>
+              <span>Request missing ingredient</span>{" "}
               <small>
                 {query.trim()
                   ? `Can’t find “${query.trim()}”?`

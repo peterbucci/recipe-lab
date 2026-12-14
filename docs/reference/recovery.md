@@ -43,6 +43,8 @@ The rollback revision is resolved once to a reviewed ancestor commit, such as:
 - the previous `main` push SHA; or
 - an explicitly supplied reviewed ancestor.
 
+The December 2026 dependency repair has one reviewed rollback target. When the automatic base is [240fa05a](https://github.com/peterbucci/recipe-lab/commit/240fa05a40ebe830ba174bf0f6bf88ea48f25684), the rehearsal uses [1939a09f](https://github.com/peterbucci/recipe-lab/commit/1939a09fa6104ccc6ff4a3a2e3e777685e3e2da9) to avoid reinstalling vulnerable packages. It verifies the ancestry and requires identical application source outside the two Dockerfiles, the frontend package manifest and both lockfiles. The evidence records the actual backport SHA. Both rollback images must still pass scanning and smoke tests. Manual runs use the requested ref.
+
 Candidate images are built once and identified by immutable local image IDs.
 
 For the rollback test, the rehearsal uses the older application source with the candidate's reviewed hardened image recipes. This separates application/schema compatibility from vulnerabilities that may exist in historical base images.

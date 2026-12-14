@@ -58,7 +58,7 @@ async function completeOriginalDraft(page: Page, title: string): Promise<void> {
     .first()
     .click();
   await ingredient
-    .getByRole("button", { name: "Edit amount for ingredient 1", exact: true })
+    .getByRole("button", { name: /^Edit amount for ingredient 1, / })
     .click();
   const amountEditor = ingredient.getByRole("dialog", {
     name: "Amount for ingredient 1",
@@ -174,7 +174,7 @@ test.describe("recipe edition acceptance", () => {
       page,
       originalDraftId,
       originalDialog.getByRole("button", {
-        name: "Review and publish",
+        name: "Review & publish",
         exact: true,
       }),
       /reviewed these similar recipes.*publish my recipe anyway/i,
@@ -343,7 +343,7 @@ test.describe("recipe edition acceptance", () => {
       page,
       revisionDraftId,
       revisionDialog.getByRole("button", {
-        name: "Review and publish changes",
+        name: "Review & publish changes",
         exact: true,
       }),
       /reviewed these similar recipes.*publish my changes anyway/i,

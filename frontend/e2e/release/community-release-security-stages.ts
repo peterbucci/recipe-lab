@@ -285,7 +285,7 @@ export async function moderateReportedRecipe(
   await moderator.getByLabel("Account menu for Morgan Moderator").click();
   await moderator.getByRole("link", { name: "Staff tools" }).click();
   await moderator
-    .getByRole("link", { name: "Open recipe reports" })
+    .getByRole("link", { name: "Open reports" })
     .click();
   await expect(moderator).toHaveURL("/moderation/recipes");
   await expect(
@@ -457,7 +457,7 @@ export async function withdrawRootRecipe(
     exact: true,
   });
   await rootCard
-    .getByRole("button", { name: `Withdraw ${rootTitle}` })
+    .getByRole("button", { name: `Withdraw recipe, ${rootTitle}` })
     .click();
   const withdrawalResponse = alice.waitForResponse(
     (response) =>

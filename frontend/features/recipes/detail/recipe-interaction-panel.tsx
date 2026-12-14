@@ -268,9 +268,7 @@ export function RecipeInteractionPanel({
               ? viewerState.saved
                 ? "Removing saved recipe…"
                 : "Saving recipe…"
-              : viewerState.saved
-                ? "Remove saved recipe"
-                : "Save recipe"
+              : "Save recipe"
           }
           aria-pressed={viewerState.saved}
           disabled={ratingPending}

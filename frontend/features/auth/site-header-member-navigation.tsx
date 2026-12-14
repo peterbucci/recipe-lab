@@ -43,7 +43,7 @@ export function SiteMobileNavigation() {
       aria-label="Mobile navigation"
     >
       <GuardedLink href="/">Home</GuardedLink>
-      <GuardedLink href="/recipes" aria-label="Explore recipes">
+      <GuardedLink href="/recipes" aria-label="Discover recipes">
         Discover
       </GuardedLink>
       <GuardedLink href="/account/recipes?view=drafts" aria-label="My recipes">

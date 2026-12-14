@@ -57,7 +57,7 @@ describe("cook profile and private recipe libraries", () => {
     ).toBeVisible();
     fireEvent.click(
       within(list).getByRole("button", {
-        name: "Withdraw Alice’s tomato soup",
+        name: "Withdraw recipe, Alice’s tomato soup",
       }),
     );
     expect(
@@ -182,7 +182,7 @@ describe("cook profile and private recipe libraries", () => {
       within(list).queryByRole("link", { name: "Alice’s tomato soup" }),
     ).toBeNull();
     fireEvent.click(
-      within(list).getByRole("button", { name: "Restore Alice’s tomato soup" }),
+      within(list).getByRole("button", { name: "Restore to public, Alice’s tomato soup" }),
     );
 
     expect(await screen.findByRole("status")).toHaveTextContent(
@@ -232,7 +232,7 @@ describe("cook profile and private recipe libraries", () => {
     const list = await screen.findByRole("list", { name: "Published recipes" });
     fireEvent.click(
       within(list).getByRole("button", {
-        name: "Withdraw Alice’s tomato soup",
+        name: "Withdraw recipe, Alice’s tomato soup",
       }),
     );
     fireEvent.click(
@@ -306,7 +306,7 @@ describe("cook profile and private recipe libraries", () => {
 
     const list = await screen.findByRole("list", { name: "Published recipes" });
     const withdraw = within(list).getByRole("button", {
-      name: "Withdraw Alice’s tomato soup",
+      name: "Withdraw recipe, Alice’s tomato soup",
     });
     withdraw.focus();
     fireEvent.click(withdraw);
@@ -322,7 +322,7 @@ describe("cook profile and private recipe libraries", () => {
     await waitFor(() =>
       expect(
         within(list).getByRole("button", {
-          name: "Withdraw Alice’s tomato soup",
+          name: "Withdraw recipe, Alice’s tomato soup",
         }),
       ).toHaveFocus(),
     );

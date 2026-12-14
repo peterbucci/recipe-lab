@@ -125,16 +125,13 @@ test.describe("structured cooking action acceptance", () => {
       exact: true,
     });
     const preheatDetail = cookingDetails.getByRole("button", {
-      name: "Edit cooking detail 1 for Step 1",
-      exact: true,
+      name: /^Edit cooking detail 1 for Step 1, /,
     });
     const greaseDetail = cookingDetails.getByRole("button", {
-      name: "Edit cooking detail 2 for Step 1",
-      exact: true,
+      name: /^Edit cooking detail 2 for Step 1, /,
     });
     const lineDetail = cookingDetails.getByRole("button", {
-      name: "Edit cooking detail 3 for Step 1",
-      exact: true,
+      name: /^Edit cooking detail 3 for Step 1, /,
     });
     await expect(preheatDetail).toHaveAttribute("aria-expanded", "false");
     await expect(preheatDetail).toContainText(/preheat/i);
@@ -419,7 +416,7 @@ test.describe("structured cooking action acceptance", () => {
     );
     await confirmPublicationRequirements(page);
     await page
-      .getByRole("button", { name: "Review and publish version", exact: true })
+      .getByRole("button", { name: "Review & publish version", exact: true })
       .click();
     const preflight = await preflightResponse;
     expect(preflight.status()).toBe(201);

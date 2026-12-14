@@ -352,7 +352,7 @@ export function IngredientAmountControl({
           ref={triggerRef}
           contentId={`${idPrefix}-popover`}
           className="ingredient-amount__trigger"
-          aria-label={`Edit amount${contextLabel ? ` for ${contextLabel.toLowerCase()}` : ""}`}
+          aria-label={`Edit amount${contextLabel ? ` for ${contextLabel.toLowerCase()}` : ""}, ${amountTriggerText}`}
           aria-haspopup="dialog"
           aria-describedby={hasErrors ? triggerErrorId : undefined}
           data-invalid={hasErrors || undefined}

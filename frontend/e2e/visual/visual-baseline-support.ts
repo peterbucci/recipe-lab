@@ -478,10 +478,10 @@ export async function captureStaffToolsSelections(
   await expect(curatorTab).toHaveAttribute("aria-selected", "true");
   await expect(moderatorTab).toHaveAttribute("aria-selected", "false");
   await expect(
-    page.getByRole("link", { name: "Open ingredient catalog", exact: true }),
+    page.getByRole("link", { name: "Open catalog", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Open recipe reports", exact: true }),
+    page.getByRole("link", { name: "Open reports", exact: true }),
   ).toHaveCount(0);
 
   await stabilizeVisuals(page);
@@ -491,10 +491,10 @@ export async function captureStaffToolsSelections(
   await expect(moderatorTab).toHaveAttribute("aria-selected", "true");
   await expect(curatorTab).toHaveAttribute("aria-selected", "false");
   await expect(
-    page.getByRole("link", { name: "Open recipe reports", exact: true }),
+    page.getByRole("link", { name: "Open reports", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Open ingredient catalog", exact: true }),
+    page.getByRole("link", { name: "Open catalog", exact: true }),
   ).toHaveCount(0);
   await captureBaseline(page, moderatorBaselineName);
 }

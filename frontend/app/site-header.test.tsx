@@ -56,7 +56,7 @@ describe("SiteHeader composition", () => {
       "/",
     );
     expect(
-      within(mobileNavigation).getByRole("link", { name: "Explore recipes" }),
+      within(mobileNavigation).getByRole("link", { name: "Discover recipes" }),
     ).toHaveAttribute("href", "/recipes");
     expect(
       within(mobileNavigation).queryByRole("link", { name: "Create recipe" }),

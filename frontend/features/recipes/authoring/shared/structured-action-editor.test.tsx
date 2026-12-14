@@ -150,7 +150,7 @@ describe("StructuredActionEditor", () => {
     render(<Harness initial={[mix]} />);
 
     const detail = screen.getByRole("button", {
-      name: "Edit cooking detail 1 for Step 1",
+      name: "Edit cooking detail 1 for Step 1, Mix Tomato, 1 cup · 5 minutes",
     });
     expect(detail).toHaveAttribute("aria-expanded", "false");
     expect(detail).toHaveTextContent("Mix");
@@ -213,7 +213,7 @@ describe("StructuredActionEditor", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Edit cooking detail 1 for Step 1",
+        name: /^Edit cooking detail 1 for Step 1, /,
       }),
     );
 
@@ -278,7 +278,7 @@ describe("StructuredActionEditor", () => {
     await waitFor(() =>
       expect(
         screen.getByRole("button", {
-          name: "Edit cooking detail 1 for Step 1",
+          name: /^Edit cooking detail 1 for Step 1, /,
         }),
       ).toHaveFocus(),
     );
@@ -288,14 +288,14 @@ describe("StructuredActionEditor", () => {
       }),
     ).toHaveLength(1);
     expect(
-      screen.getByRole("button", { name: "Edit cooking detail 1 for Step 1" }),
+      screen.getByRole("button", { name: /^Edit cooking detail 1 for Step 1, / }),
     ).toHaveTextContent("Bake");
   });
 
   it("selects distinct repeated ingredient occurrences and adds a focused action", async () => {
     render(<Harness />);
     fireEvent.click(
-      screen.getByRole("button", { name: "Edit cooking detail 1 for Step 1" }),
+      screen.getByRole("button", { name: /^Edit cooking detail 1 for Step 1, / }),
     );
 
     const firstTomato = screen.getByRole("checkbox", {
@@ -327,7 +327,7 @@ describe("StructuredActionEditor", () => {
   it("preserves raw measures across Done and Escape while keeping them compact when closed", async () => {
     render(<Harness />);
     const detail = screen.getByRole("button", {
-      name: "Edit cooking detail 1 for Step 1",
+      name: /^Edit cooking detail 1 for Step 1, /,
     });
     fireEvent.click(detail);
 
@@ -421,7 +421,7 @@ describe("StructuredActionEditor", () => {
       />,
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Edit cooking detail 1 for Step 1" }),
+      screen.getByRole("button", { name: /^Edit cooking detail 1 for Step 1, / }),
     );
 
     const actionType = screen.getByRole("combobox", { name: "Cooking action" });
@@ -470,7 +470,7 @@ describe("StructuredActionEditor", () => {
       "visually-hidden",
     );
     const detail = screen.getByRole("button", {
-      name: "Edit cooking detail 1 for Step 1",
+      name: /^Edit cooking detail 1 for Step 1, /,
     });
     expect(detail).toHaveAttribute("aria-expanded", "true");
     expect(detail).toHaveAccessibleDescription(
@@ -511,7 +511,7 @@ describe("StructuredActionEditor", () => {
       screen.getByRole("button", { name: "Add cooking detail to Step 1" }),
     );
     const trigger = screen.getByRole("button", {
-      name: "Edit cooking detail 1 for Step 1",
+      name: /^Edit cooking detail 1 for Step 1, /,
     });
     expect(
       screen.getByRole("dialog", { name: "Cooking detail 1 for Step 1" }),

@@ -103,8 +103,7 @@ test.describe("MVP acceptance", () => {
       exact: true,
     });
     const sugarAmountTrigger = sugarRow.getByRole("button", {
-      name: "Edit amount for ingredient 3",
-      exact: true,
+      name: /^Edit amount for ingredient 3, /,
     });
     await sugarAmountTrigger.click();
     const sugarAmountEditor = sugarRow.getByRole("dialog", {
@@ -251,7 +250,7 @@ test.describe("MVP acceptance", () => {
     await useAcceptanceMember(page, "alice");
     await page.reload();
     await expect(
-      page.getByRole("button", { name: "Remove saved recipe", exact: true }),
+      page.getByRole("button", { name: "Save recipe", exact: true, pressed: true }),
     ).toHaveAttribute("aria-pressed", "true");
     await page
       .getByRole("button", { name: /change rating, currently 4 stars/i })

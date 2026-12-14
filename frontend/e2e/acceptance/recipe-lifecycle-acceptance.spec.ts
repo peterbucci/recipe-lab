@@ -71,7 +71,7 @@ async function fillCompleteRecipe(page: Page, title: string): Promise<void> {
     .first()
     .click();
   await ingredient
-    .getByRole("button", { name: "Edit amount for ingredient 1", exact: true })
+    .getByRole("button", { name: /^Edit amount for ingredient 1, / })
     .click();
   const amountEditor = ingredient.getByRole("dialog", {
     name: "Amount for ingredient 1",
@@ -125,7 +125,7 @@ async function finishOriginalPublication(
 ): Promise<string> {
   await confirmPublicationRequirements(page);
   await page
-    .getByRole("button", { name: "Review and publish", exact: true })
+    .getByRole("button", { name: "Review & publish", exact: true })
     .click();
   const preflight = await preflightResponse;
   expect(preflight.status(), await preflight.text()).toBe(201);
@@ -218,7 +218,7 @@ async function publishUnchangedFork(
   );
   await confirmPublicationRequirements(page);
   await page
-    .getByRole("button", { name: "Review and publish version", exact: true })
+    .getByRole("button", { name: "Review & publish version", exact: true })
     .click();
   const preflight = await preflightResponse;
   expect(preflight.status(), await preflight.text()).toBe(201);
@@ -323,7 +323,7 @@ test.describe("recipe visibility and account lifecycle acceptance", () => {
       exact: true,
     });
     await sourceCard
-      .getByRole("button", { name: `Withdraw ${sourceTitle}`, exact: true })
+      .getByRole("button", { name: `Withdraw recipe, ${sourceTitle}`, exact: true })
       .click();
     const withdrawalResponse = page.waitForResponse(
       (response) =>
@@ -408,7 +408,7 @@ test.describe("recipe visibility and account lifecycle acceptance", () => {
         response.url().endsWith(`/api/recipes/${sourceId}/visibility`),
     );
     await sourceCard
-      .getByRole("button", { name: `Restore ${sourceTitle}`, exact: true })
+      .getByRole("button", { name: `Restore to public, ${sourceTitle}`, exact: true })
       .click();
     expect((await restoreResponse).status()).toBe(200);
     await expect(page.getByRole("status").filter({

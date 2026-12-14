@@ -109,7 +109,7 @@ test.describe("recipe reporting and moderation acceptance", () => {
     await page.goto("/");
     await page.getByLabel("Account menu for Morgan Moderator").click();
     await page.getByRole("link", { name: "Staff tools", exact: true }).click();
-    await page.getByRole("link", { name: "Open recipe reports", exact: true }).click();
+    await page.getByRole("link", { name: "Open reports", exact: true }).click();
     await expect(page).toHaveURL("/moderation/recipes");
     await expect(page.getByRole("heading", { name: "Recipe reports", level: 1 })).toBeVisible();
     await expect(page.getByRole("heading", { name: recipe.title, level: 2 })).toBeVisible();

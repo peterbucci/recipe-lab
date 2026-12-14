@@ -610,8 +610,7 @@ test.describe("member ingredient-request acceptance", () => {
     });
     await sugarRow
       .getByRole("button", {
-        name: "Edit amount for ingredient 3",
-        exact: true,
+        name: /^Edit amount for ingredient 3, /,
       })
       .click();
     const sugarAmountEditor = sugarRow.getByRole("dialog", {
@@ -629,8 +628,7 @@ test.describe("member ingredient-request acceptance", () => {
       .click();
     await walnutRow
       .getByRole("button", {
-        name: "Edit amount for ingredient 6",
-        exact: true,
+        name: /^Edit amount for ingredient 6, /,
       })
       .click();
     const walnutAmountEditor = walnutRow.getByRole("dialog", {
@@ -682,8 +680,9 @@ test.describe("member ingredient-request acceptance", () => {
     for (const cookingInput of cookingInputsToDetach) {
       await page
         .getByRole("button", {
-          name: `Edit cooking detail ${cookingInput.detail} for Step ${cookingInput.step}`,
-          exact: true,
+          name: new RegExp(
+            `^Edit cooking detail ${cookingInput.detail} for Step ${cookingInput.step}, `,
+          ),
         })
         .click();
       const cookingDetail = page.getByRole("dialog", {
@@ -715,8 +714,7 @@ test.describe("member ingredient-request acceptance", () => {
         "6",
       );
       const sugarAmountTrigger = sugarRow.getByRole("button", {
-        name: "Edit amount for ingredient 3",
-        exact: true,
+        name: /^Edit amount for ingredient 3, /,
       });
       await sugarAmountTrigger.click();
       const persistedSugarAmount = sugarRow.getByRole("dialog", {
@@ -739,8 +737,7 @@ test.describe("member ingredient-request acceptance", () => {
         .click();
       await expect(sugarAmountTrigger).toBeFocused();
       const walnutAmountTrigger = walnutRow.getByRole("button", {
-        name: "Edit amount for ingredient 6",
-        exact: true,
+        name: /^Edit amount for ingredient 6, /,
       });
       await walnutAmountTrigger.click();
       const persistedWalnutAmount = walnutRow.getByRole("dialog", {
@@ -769,8 +766,7 @@ test.describe("member ingredient-request acceptance", () => {
         eggRow.getByRole("combobox", { name: "Ingredient", exact: true }),
       ).toHaveValue("Egg");
       const eggAmountTrigger = eggRow.getByRole("button", {
-        name: "Edit amount for ingredient 4",
-        exact: true,
+        name: /^Edit amount for ingredient 4, /,
       });
       await eggAmountTrigger.click();
       const eggAmountEditor = eggRow.getByRole("dialog", {
@@ -797,8 +793,7 @@ test.describe("member ingredient-request acceptance", () => {
       });
       await input.fill(proposedName);
       const requestAction = row.getByRole("button", {
-        name: "Request missing ingredient",
-        exact: true,
+        name: /^Request missing ingredient\b/,
       });
       await expect(requestAction).toBeVisible();
       await activateWithKeyboard(page, requestAction);
@@ -929,8 +924,7 @@ test.describe("member ingredient-request acceptance", () => {
     await rejectedInput.focus();
     await expect(
       rejectedRow.getByRole("button", {
-        name: "Request missing ingredient",
-        exact: true,
+        name: /^Request missing ingredient\b/,
       }),
     ).toBeVisible();
     await expect(rejectedRow.getByRole("option")).toHaveCount(0);
@@ -954,8 +948,7 @@ test.describe("member ingredient-request acceptance", () => {
     await expect(pendingRow.getByRole("option")).toHaveCount(0);
     await expect(
       pendingRow.getByRole("button", {
-        name: "Request missing ingredient",
-        exact: true,
+        name: /^Request missing ingredient\b/,
       }),
     ).toBeVisible();
 

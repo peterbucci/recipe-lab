@@ -56,7 +56,7 @@ async function completeCommunityRecipeDraft(
     .first()
     .click();
   await ingredient
-    .getByRole("button", { name: "Edit amount for ingredient 1", exact: true })
+    .getByRole("button", { name: /^Edit amount for ingredient 1, / })
     .click();
   const amountEditor = ingredient.getByRole("dialog", {
     name: "Amount for ingredient 1",
@@ -124,8 +124,8 @@ async function finishCommunityPublication(
     .getByRole("button", {
       name:
         kind === "original"
-          ? "Review and publish"
-          : "Review and publish version",
+          ? "Review & publish"
+          : "Review & publish version",
       exact: true,
     })
     .click();
@@ -269,7 +269,7 @@ test.describe("cross-account community activity acceptance", () => {
       ).toBeVisible();
       await expect(
         bobFollowing.getByRole("link", {
-          name: "View Bob Cook’s profile",
+          name: "View profile for Bob Cook",
           exact: true,
         }),
       ).toHaveAttribute("href", "/cooks/acceptance_bob");
@@ -290,7 +290,7 @@ test.describe("cross-account community activity acceptance", () => {
       ).toBeVisible();
       await expect(
         aliceFollower.getByRole("link", {
-          name: "View Alice Cook’s profile",
+          name: "View profile for Alice Cook",
           exact: true,
         }),
       ).toHaveAttribute("href", "/cooks/acceptance_alice");

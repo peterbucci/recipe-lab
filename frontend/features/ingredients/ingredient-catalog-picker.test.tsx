@@ -154,7 +154,7 @@ describe("IngredientCatalogPicker", () => {
     const suggestions = screen.getByRole("listbox", { name: "Ingredient suggestions" });
     const popup = suggestions.parentElement as HTMLElement;
     const requestAction = within(popup).getByRole("button", {
-      name: "Request missing ingredient",
+      name: /^Request missing ingredient\b/,
     });
     expect(requestAction).toBeVisible();
     expect(popup.lastElementChild).toContainElement(requestAction);
@@ -327,7 +327,7 @@ describe("IngredientCatalogPicker", () => {
     });
     expect(screen.queryByText("Pecan")).toBeNull();
     expect(input).toHaveValue("dragon fruit");
-    expect(screen.getByRole("button", { name: "Request missing ingredient" })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Request missing ingredient\b/ })).toBeVisible();
   });
 
   it("keeps the typed query and hides unsafe details after a lookup failure", async () => {
@@ -350,7 +350,9 @@ describe("IngredientCatalogPicker", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
     expect(screen.queryByText(/99999999|canonical|uuid|operator|policy/i)).toBeNull();
     expect(input).toHaveValue("almond");
-    expect(screen.getByRole("button", { name: "Request missing ingredient" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Request missing ingredient Can’t find “almond”?" }),
+    ).toBeVisible();
   });
 
   it("leaves transient catalog retry ownership with the API client", async () => {
@@ -468,7 +470,7 @@ describe("IngredientCatalogPicker", () => {
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "Dragon fruit" } });
     await screen.findByText("No approved ingredients match.");
-    const trigger = screen.getByRole("button", { name: "Request missing ingredient" });
+    const trigger = screen.getByRole("button", { name: /^Request missing ingredient\b/ });
     expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
     fireEvent.click(trigger);
 
@@ -505,7 +507,7 @@ describe("IngredientCatalogPicker", () => {
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: unsafeName } });
     await screen.findByText("No approved ingredients match.");
-    fireEvent.click(screen.getByRole("button", { name: "Request missing ingredient" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Request missing ingredient\b/ }));
     expect(
       screen.getByRole("dialog", { name: "Request a missing ingredient" }),
     ).toHaveAttribute("aria-modal", "true");
@@ -560,7 +562,7 @@ describe("IngredientCatalogPicker", () => {
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "Dragon fruit" } });
     await screen.findByText("No approved ingredients match.");
-    fireEvent.click(screen.getByRole("button", { name: "Request missing ingredient" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Request missing ingredient\b/ }));
     fireEvent.change(screen.getByLabelText("Short context (optional)"), {
       target: { value: "Fresh fruit" },
     });

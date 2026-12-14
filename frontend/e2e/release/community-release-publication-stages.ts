@@ -105,8 +105,7 @@ export async function requestMissingIngredient(
     exact: true,
   });
   const amountTrigger = ingredient.getByRole("button", {
-    name: "Edit amount for ingredient 1",
-    exact: true,
+    name: /^Edit amount for ingredient 1, /,
   });
   await amountTrigger.click();
   const amountEditor = ingredient.getByRole("dialog", {
@@ -126,6 +125,7 @@ export async function requestMissingIngredient(
     .getByRole("button", { name: "Done", exact: true })
     .click();
   await expect(amountTrigger).toBeFocused();
+  await expect(amountTrigger).toHaveAccessibleName("Edit amount for ingredient 1, 100 g");
   const search = ingredient.getByRole("combobox", {
     name: "Ingredient",
     exact: true,
@@ -133,8 +133,7 @@ export async function requestMissingIngredient(
   await search.focus();
   await search.fill(requestedIngredient);
   const requestButton = ingredient.getByRole("button", {
-    name: "Request missing ingredient",
-    exact: true,
+    name: /^Request missing ingredient\b/,
   });
   await activateWithKeyboard(requestButton);
   const requestDialog = alice.getByRole("dialog", {
@@ -215,8 +214,7 @@ export async function requestMissingIngredient(
   );
   await expect(
     persistedPendingIngredient.getByRole("button", {
-      name: "Request missing ingredient",
-      exact: true,
+      name: /^Request missing ingredient\b/,
     }),
   ).toBeVisible();
   await expectNoAccessibilityViolations(alice);
@@ -245,7 +243,7 @@ export async function approveMissingIngredient(
   await curator.getByLabel("Account menu for Casey Curator").click();
   await curator.getByRole("link", { name: "Staff tools" }).click();
   await curator
-    .getByRole("link", { name: "Open ingredient catalog" })
+    .getByRole("link", { name: "Open catalog" })
     .click();
   await expect(
     curator.getByRole("heading", {
@@ -346,8 +344,7 @@ export async function publishRootRecipe(
   ).toHaveCount(0);
   await expect(
     ingredient.getByRole("button", {
-      name: "Request missing ingredient",
-      exact: true,
+      name: /^Request missing ingredient\b/,
     }),
   ).toHaveCount(0);
   await expect(alice.getByLabel("Title", { exact: true })).toHaveValue(
@@ -362,8 +359,7 @@ export async function publishRootRecipe(
 
   await ingredient
     .getByRole("button", {
-      name: "Edit amount for ingredient 1",
-      exact: true,
+      name: /^Edit amount for ingredient 1, /,
     })
     .click();
   const amount = ingredient.getByRole("dialog", {
@@ -654,8 +650,7 @@ export async function publishChangedFork(
   });
   await ingredient
     .getByRole("button", {
-      name: "Edit amount for ingredient 1",
-      exact: true,
+      name: /^Edit amount for ingredient 1, /,
     })
     .click();
   const amountEditor = ingredient.getByRole("dialog", {
@@ -677,8 +672,7 @@ export async function publishChangedFork(
     .click();
   await bob
     .getByRole("button", {
-      name: "Edit cooking detail 1 for Step 1",
-      exact: true,
+      name: /^Edit cooking detail 1 for Step 1, /,
     })
     .click();
   const action = bob.getByRole("dialog", {
@@ -718,8 +712,7 @@ export async function publishChangedFork(
   });
   await resumedIngredient
     .getByRole("button", {
-      name: "Edit amount for ingredient 1",
-      exact: true,
+      name: /^Edit amount for ingredient 1, /,
     })
     .click();
   const resumedAmountEditor = resumedIngredient.getByRole("dialog", {
@@ -740,8 +733,7 @@ export async function publishChangedFork(
     .click();
   await bob
     .getByRole("button", {
-      name: "Edit cooking detail 1 for Step 1",
-      exact: true,
+      name: /^Edit cooking detail 1 for Step 1, /,
     })
     .click();
   const resumedAction = bob.getByRole("dialog", {

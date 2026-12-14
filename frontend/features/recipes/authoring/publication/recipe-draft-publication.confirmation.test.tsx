@@ -27,7 +27,7 @@ describe("RecipeDraftPublication", () => {
     const communityRules = screen
       .getAllByRole("checkbox", { name: /agree to the community rules/i })
       .at(-1)!;
-    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
     await waitFor(() => expect(mocks.preflight).toHaveBeenCalledOnce());
     fireEvent.click(communityRules);
 
@@ -51,7 +51,7 @@ describe("RecipeDraftPublication", () => {
       /publishing paused.*your draft is still here/i,
     );
     expect(
-      screen.getByRole("button", { name: "Review and publish" }),
+      screen.getByRole("button", { name: "Review & publish" }),
     ).toBeDisabled();
   });
 
@@ -69,7 +69,7 @@ describe("RecipeDraftPublication", () => {
     renderPublication();
 
     confirmPublication();
-    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
     const retry = await screen.findByRole("button", {
       name: "Check similar recipes again",
     });
@@ -88,7 +88,7 @@ describe("RecipeDraftPublication", () => {
     await waitFor(() => expect(communityRules).toHaveFocus());
     expect(mocks.publish).not.toHaveBeenCalled();
     expect(
-      screen.getByRole("button", { name: "Review and publish" }),
+      screen.getByRole("button", { name: "Review & publish" }),
     ).toBeDisabled();
     expect(screen.getByRole("status")).toHaveTextContent(
       /publishing paused.*your draft is still here/i,
@@ -100,7 +100,7 @@ describe("RecipeDraftPublication", () => {
     renderPublication();
 
     confirmPublication();
-    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
     fireEvent.click(
       await screen.findByRole("checkbox", {
         name: /publish my recipe anyway/i,
@@ -141,7 +141,7 @@ describe("RecipeDraftPublication", () => {
     renderPublication();
 
     confirmPublication();
-    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
     fireEvent.click(
       await screen.findByRole("checkbox", {
         name: /publish my recipe anyway/i,

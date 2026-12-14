@@ -148,7 +148,7 @@ test.describe("recipe duplicate preflight acceptance", () => {
     );
     await confirmPublicationRequirements(page);
     await page
-      .getByRole("button", { name: "Review and publish version", exact: true })
+      .getByRole("button", { name: "Review & publish version", exact: true })
       .click();
     expect((await preflightResponse).status()).toBe(201);
 
@@ -252,7 +252,7 @@ test.describe("recipe duplicate preflight acceptance", () => {
     );
     await confirmPublicationRequirements(page);
     await page
-      .getByRole("button", { name: "Review and publish version", exact: true })
+      .getByRole("button", { name: "Review & publish version", exact: true })
       .click();
     const review = page.getByRole("region", {
       name: "This version is similar to another public recipe",
@@ -329,7 +329,7 @@ test.describe("recipe duplicate preflight acceptance", () => {
 
     await confirmPublicationRequirements(page);
     await page
-      .getByRole("button", { name: "Review and publish version", exact: true })
+      .getByRole("button", { name: "Review & publish version", exact: true })
       .click();
     const alert = page.locator(".draft-publication__alert");
     await expect(alert).toContainText("Similar-recipes check unavailable");
@@ -410,7 +410,7 @@ test.describe("recipe duplicate preflight acceptance", () => {
     ).toBeDisabled();
     await confirmPublicationRequirements(page);
     await page
-      .getByRole("button", { name: "Review and publish version", exact: true })
+      .getByRole("button", { name: "Review & publish version", exact: true })
       .click();
     const review = page.getByRole("region", {
       name: "This version is similar to another public recipe",

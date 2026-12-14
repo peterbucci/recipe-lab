@@ -52,7 +52,7 @@ describe("SignInPage", () => {
     expect(securityNote).toBeVisible();
     expect(screen.queryByText(/recommend/i)).toBeNull();
     expect(screen.queryByText(/demo/i)).toBeNull();
-    const continueLink = screen.getByRole("link", { name: "Continue to sign in" });
+    const continueLink = screen.getByRole("link", { name: "Continue to secure sign in" });
     expect(continueLink).toHaveTextContent("Continue to secure sign in");
     expect(continueLink).toHaveAttribute(
       "href",
@@ -74,7 +74,7 @@ describe("SignInPage", () => {
       })}</AuthSessionProvider>,
     );
 
-    expect(await screen.findByRole("link", { name: "Continue to sign in" })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: "Continue to secure sign in" })).toHaveAttribute(
       "href",
       "/api/auth/login?return_to=%2Frecipes",
     );

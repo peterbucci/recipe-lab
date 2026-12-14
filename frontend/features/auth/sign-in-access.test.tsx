@@ -41,7 +41,7 @@ describe("sandbox entry", () => {
     expect(screen.getByRole("link", { name: "Contact me@peterbucci.com" }))
       .toHaveAttribute("href", "mailto:me@peterbucci.com");
     expect(screen.getByText(/Thu, Sep 17 at 12:00 PM GMT/)).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Continue to sign in" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Continue to secure sign in" })).toBeNull();
     fireEvent.click(entry);
     await screen.findByRole("button", { name: "Continue to the app" });
     expect(screen.queryByRole("heading", { name: "Sign in to Recipe Lab" })).toBeNull();

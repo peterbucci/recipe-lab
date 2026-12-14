@@ -35,7 +35,7 @@ async function completeOriginalDraft(page: Page, title: string): Promise<void> {
     .first()
     .click();
   await ingredient
-    .getByRole("button", { name: "Edit amount for ingredient 1", exact: true })
+    .getByRole("button", { name: /^Edit amount for ingredient 1, / })
     .click();
   const amountEditor = ingredient.getByRole("dialog", {
     name: "Amount for ingredient 1",
@@ -140,7 +140,7 @@ test.describe("original recipe publication acceptance", () => {
     );
     await confirmPublicationRequirements(page);
     await page
-      .getByRole("button", { name: "Review and publish", exact: true })
+      .getByRole("button", { name: "Review & publish", exact: true })
       .click();
     const preflight = await preflightResponse;
     expect(preflight.status()).toBe(201);
@@ -260,7 +260,7 @@ test.describe("original recipe publication acceptance", () => {
     );
     await confirmPublicationRequirements(page);
     await page
-      .getByRole("button", { name: "Review and publish", exact: true })
+      .getByRole("button", { name: "Review & publish", exact: true })
       .click();
     const preflight = await preflightResponse;
     expect(preflight.status()).toBe(201);

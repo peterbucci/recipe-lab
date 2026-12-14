@@ -413,7 +413,7 @@ test("selects a stable catalog ingredient in a private draft with the keyboard o
     ingredientRow.getByText("Selected ingredient", { exact: true }),
   ).toHaveCount(0);
   await ingredientRow
-    .getByRole("button", { name: "Edit amount for ingredient 1", exact: true })
+    .getByRole("button", { name: /^Edit amount for ingredient 1, / })
     .click();
   const amountEditor = ingredientRow.getByRole("dialog", {
     name: "Amount for ingredient 1",

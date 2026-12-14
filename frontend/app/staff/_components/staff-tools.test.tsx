@@ -58,8 +58,8 @@ describe("StaffTools", () => {
     ).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByRole("tablist", { name: "Staff tool categories" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Open ingredient catalog" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Open recipe reports" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open catalog" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open reports" })).toBeNull();
   });
 
   it.each([
@@ -67,19 +67,19 @@ describe("StaffTools", () => {
       true,
       false,
       "Curator tools",
-      "Open ingredient catalog",
+      "Open catalog",
       "/catalog/ingredient-requests",
       "Moderator tools",
-      "Open recipe reports",
+      "Open reports",
     ],
     [
       false,
       true,
       "Moderator tools",
-      "Open recipe reports",
+      "Open reports",
       "/moderation/recipes",
       "Curator tools",
-      "Open ingredient catalog",
+      "Open catalog",
     ],
   ] as const)(
     "shows only the workspace authorized by each narrow staff role",
@@ -133,7 +133,7 @@ describe("StaffTools", () => {
       "Maintain trusted catalog data used by recipe editors.",
     );
     expect(curatorHeader).toHaveTextContent("Curator access");
-    expect(screen.getByRole("link", { name: "Open ingredient catalog" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Open catalog" })).toHaveAttribute(
       "href",
       "/catalog/ingredient-requests",
     );
@@ -152,7 +152,7 @@ describe("StaffTools", () => {
       "Review community reports and public-content visibility.",
     );
     expect(moderatorHeader).toHaveTextContent("Moderator access");
-    expect(screen.getByRole("link", { name: "Open recipe reports" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Open reports" })).toHaveAttribute(
       "href",
       "/moderation/recipes",
     );

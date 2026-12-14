@@ -39,7 +39,7 @@ describe("RecipeDraftPublication", () => {
     expect(publication).not.toHaveClass("draft-publication--review");
     expect(screen.getByText(/start a new recipe family/i)).toBeVisible();
     const review = screen.getByRole("button", {
-      name: "Review and publish",
+      name: "Review & publish",
     });
     expect(review).toBeDisabled();
 
@@ -119,7 +119,7 @@ describe("RecipeDraftPublication", () => {
     renderPublication();
 
     confirmPublication();
-    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
 
     await waitFor(() => expect(mocks.publish).toHaveBeenCalledOnce());
     expect(
@@ -159,7 +159,7 @@ describe("RecipeDraftPublication", () => {
     );
     confirmPublication();
     fireEvent.click(
-      screen.getByRole("button", { name: "Review and publish changes" }),
+      screen.getByRole("button", { name: "Review & publish changes" }),
     );
 
     await waitFor(() => expect(mocks.publish).toHaveBeenCalledOnce());
@@ -184,7 +184,7 @@ describe("RecipeDraftPublication", () => {
     renderPublication();
 
     confirmPublication();
-    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
     const acknowledgement = await screen.findByRole("checkbox", {
       name: /publish my recipe anyway/i,
     });
@@ -210,7 +210,7 @@ describe("RecipeDraftPublication", () => {
     const view = renderPublication();
 
     confirmPublication();
-    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
     await waitFor(() => expect(mocks.preflight).toHaveBeenCalledOnce());
 
     const signal = mocks.preflight.mock.calls[0]?.[3] as AbortSignal;

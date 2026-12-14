@@ -87,7 +87,7 @@ export function RecipeVisibilityControl({
     return (
       <div className="recipe-visibility-control">
         <LoadingButton
-          aria-label={pending ? `Restoring ${recipeTitle}…` : `Restore ${recipeTitle}`}
+          aria-label={pending ? `Restoring ${recipeTitle}…` : `Restore to public, ${recipeTitle}`}
           className="button button--secondary"
           type="button"
           pending={pending}
@@ -115,7 +115,7 @@ export function RecipeVisibilityControl({
       {!confirming ? (
         <button
           ref={triggerRef}
-          aria-label={`Withdraw ${recipeTitle}`}
+          aria-label={`Withdraw recipe, ${recipeTitle}`}
           className="button button--quiet"
           type="button"
           aria-expanded="false"

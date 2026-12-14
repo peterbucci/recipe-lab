@@ -92,7 +92,8 @@ describe("RecipeInteractionPanel", () => {
       screen.getByText(/saves and ratings are specific to your account/i),
     ).toHaveClass("visually-hidden");
     const saveButton = screen.getByRole("button", {
-      name: /remove saved recipe/i,
+      name: "Save recipe",
+      pressed: true,
     });
     expect(saveButton).toHaveTextContent("Save");
     expect(saveButton).toHaveAttribute("aria-pressed", "true");
@@ -128,7 +129,7 @@ describe("RecipeInteractionPanel", () => {
     expect(onSavedChange).toHaveBeenLastCalledWith(true, false);
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Remove saved recipe" }),
+      screen.getByRole("button", { name: "Save recipe", pressed: true }),
     );
     expect(mocks.setRecipeSaved).toHaveBeenLastCalledWith(
       initialState.recipe_version_id,
@@ -166,7 +167,7 @@ describe("RecipeInteractionPanel", () => {
 
     await act(async () => resolveSave({ ...initialState, saved: true }));
     expect(
-      screen.getByRole("button", { name: "Remove saved recipe" }),
+      screen.getByRole("button", { name: "Save recipe", pressed: true }),
     ).toBeEnabled();
   });
 
@@ -315,7 +316,7 @@ describe("RecipeInteractionPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save recipe" }));
     await screen.findByText("Saved to your account.");
     fireEvent.click(
-      screen.getByRole("button", { name: "Remove saved recipe" }),
+      screen.getByRole("button", { name: "Save recipe", pressed: true }),
     );
     await screen.findByText(/removed from your saved recipes/i);
 

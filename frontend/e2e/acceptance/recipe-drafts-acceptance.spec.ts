@@ -82,7 +82,7 @@ test.describe("private recipe draft acceptance", () => {
 
     await page.getByLabel("Title").fill("Acceptance pantry soup");
     await dismissUnsavedChangesDialog(page, () =>
-      page.getByRole("link", { name: "Explore recipes" }).click(),
+      page.getByRole("link", { name: "Discover recipes" }).click(),
     );
     await expect(page.getByLabel("Title")).toHaveValue(
       "Acceptance pantry soup",

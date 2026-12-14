@@ -158,7 +158,7 @@ describe("structured measure controls", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "Edit amount" })).toHaveTextContent("1–2.5 g");
+    expect(screen.getByRole("button", { name: "Edit amount, 1–2.5 g" })).toHaveTextContent("1–2.5 g");
     const editor = openIngredientAmountEditor();
     expect(within(editor).getByRole("textbox", { name: "Minimum amount" })).toHaveValue("1");
 
@@ -223,7 +223,7 @@ describe("structured measure controls", () => {
         onChange={() => undefined}
       />,
     );
-    const trigger = screen.getByRole("button", { name: "Edit amount" });
+    const trigger = screen.getByRole("button", { name: /^Edit amount, / });
     expect(trigger).toHaveAttribute("data-invalid", "true");
     expect(trigger).toHaveAccessibleDescription(
       "Maximum must follow minimum.",
