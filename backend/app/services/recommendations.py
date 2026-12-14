@@ -5,7 +5,10 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.models import RecipeVersion
-from app.repositories.recommendations import load_recommendation_data
+from app.repositories.recommendations import (
+    current_public_recommendation_ids,
+    load_recommendation_data,
+)
 from app.services.recommendation_scoring import (
     BASELINE_STRATEGY,
     FORK_POPULARITY_WEIGHT,
@@ -22,6 +25,7 @@ from app.services.recommendation_scoring import (
     BaselineProfileEvent,
     BaselineProfileRating,
     BaselineScoringInput,
+    RecommendationReasonCode,
     RecommendationSourceKind,
     score_baseline_recommendations,
 )
@@ -36,6 +40,7 @@ __all__ = [
     "RATING_PRIOR_MEAN",
     "RATING_PRIOR_STRENGTH",
     "RecommendationItem",
+    "RecommendationReasonCode",
     "RecommendationResult",
     "RecommendationSourceKind",
     "SAVE_POPULARITY_WEIGHT",
@@ -62,6 +67,7 @@ class RecommendationItem:
     strongest_source_kind: RecommendationSourceKind | None
     ingredient_overlap_count: int
     reason: str
+    reason_code: RecommendationReasonCode | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +81,8 @@ def recommend_recipe_versions(
     session: Session,
     user_id: UUID | None,
     limit: int,
+    *,
+    personal_only: bool = False,
 ) -> RecommendationResult:
     """Rank globally for signed-out callers or personalize for one session-selected member."""
 
@@ -116,8 +124,14 @@ def recommend_recipe_versions(
                 for event in data.events
             ),
             normalization=data.normalization,
+            historical_sources=data.historical_sources,
+            staple_ingredient_ids=data.staple_ingredient_ids,
         ),
         limit,
+        personal_only=personal_only,
+    )
+    readable_ids = current_public_recommendation_ids(
+        session, tuple(item.recipe_version_id for item in scoring_result.items)
     )
     return RecommendationResult(
         strategy=scoring_result.strategy,
@@ -138,8 +152,10 @@ def recommend_recipe_versions(
                 strongest_source_kind=item.strongest_source_kind,
                 ingredient_overlap_count=item.ingredient_overlap_count,
                 reason=item.reason,
+                reason_code=item.reason_code,
             )
             for item in scoring_result.items
+            if item.recipe_version_id in readable_ids
         ),
         personalized=scoring_result.personalized,
     )
