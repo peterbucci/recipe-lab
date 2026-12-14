@@ -12,6 +12,7 @@ import { RecipeCardViewerStateProvider } from "../../features/recipes/browse/rec
 import type { FeaturedRecipeList } from "../../features/recipes/shared/recipe-contracts";
 import { parseRecipeCardSummary } from "../../features/recipes/shared/recipe-summary-parser";
 
+const reasonTitle = "Why this recipe?";
 const reasons: Record<MemberRecommendationItem["reason_code"], string> = {
   similar_saved: "Uses an ingredient from a recipe you saved.",
   similar_rated: "Uses an ingredient from a recipe you rated highly.",
@@ -53,7 +54,7 @@ function RecipeReason({ code }: { code: MemberRecommendationItem["reason_code"] 
     >
       <button
         type="button"
-        aria-label="Why this recipe?"
+        aria-label={reasonTitle}
         aria-describedby={id}
         onFocus={() => setShow((current) => current ?? "focus")}
         onBlur={() => setShow(null)}
@@ -62,6 +63,7 @@ function RecipeReason({ code }: { code: MemberRecommendationItem["reason_code"] 
         <Info aria-hidden="true" size={16} strokeWidth={1.8} />
       </button>
       <span id={id} role="tooltip" hidden={!show}>
+        <strong aria-hidden="true">{reasonTitle}</strong>
         {reasons[code]}
       </span>
     </div>
@@ -171,12 +173,14 @@ function RecipeShelf({ userId, featured }: { userId: string | null; featured: Fe
             <button
               ref={forYouRef}
               type="button"
+              aria-busy={loading}
               aria-pressed={Boolean(matches) || loading}
               onClick={() => {
                 if (!requested) setRequested(true);
                 else if (!matches && !loading) retry();
               }}
             >
+              {loading && <span className="loading-spinner" aria-hidden="true" />}
               For you
             </button>
           </div>
@@ -187,7 +191,7 @@ function RecipeShelf({ userId, featured }: { userId: string | null; featured: Fe
       </header>
 
       {available ? (
-        <p className={matches ? "visually-hidden" : "home-shelf-status"} role="status">
+        <p className={loading || matches ? "visually-hidden" : "home-shelf-status"} role="status">
           {status}
         </p>
       ) : null}

@@ -133,12 +133,20 @@ describe("Home recipe shelf", () => {
     await user.tab();
     expect(forYou()).toHaveFocus();
     await user.keyboard("{Enter}");
-    expect(screen.getByText(/Finding recipes for you/)).toHaveAttribute("role", "status");
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Finding recipes for you");
+    expect(status).toHaveClass("visually-hidden");
+    expect(forYou()).toHaveFocus();
+    expect(forYou()).toHaveAttribute("aria-busy", "true");
+    expect(forYou().querySelector(".loading-spinner")).toBeInTheDocument();
     expect(grid).toHaveAttribute("aria-busy", "true");
     expectFeatured();
 
     await act(async () => pending.resolve(response()));
     expect(forYou()).toHaveFocus();
+    expect(forYou()).toHaveAttribute("aria-busy", "false");
+    expect(forYou().querySelector(".loading-spinner")).not.toBeInTheDocument();
+    expect(status).toHaveTextContent("Showing recipes for you.");
     expect(forYou()).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("heading", { level: 1 })).toBe(heading);
     expect(screen.getByRole("list", { name: "Recipes for you" })).toBe(grid);
@@ -176,6 +184,8 @@ describe("Home recipe shelf", () => {
     const reason = await screen.findByRole("button", { name: "Why this recipe?" });
     await user.hover(reason);
     const tip = screen.getByRole("tooltip");
+    expect(screen.getByText("Why this recipe?")).toBeVisible();
+    expect(tip).toHaveTextContent(/^Why this recipe\?/);
     expect(tip).toHaveTextContent("Uses an ingredient from a recipe you saved.");
     await user.hover(tip);
     expect(tip).toBeVisible();
@@ -213,10 +223,12 @@ describe("Home recipe shelf", () => {
 
     fireEvent.click(forYou());
     expect(await screen.findByText(/No matches yet/)).toHaveAttribute("role", "status");
+    expect(screen.getByRole("status")).not.toHaveClass("visually-hidden");
     expectFeatured();
     expect(screen.getByRole("button", { name: "Featured", pressed: true })).toBeVisible();
     fireEvent.click(forYou());
     expect(await screen.findByText(/couldn't load suggestions/)).toHaveAttribute("role", "status");
+    expect(screen.getByRole("status")).not.toHaveClass("visually-hidden");
     expectFeatured();
     expect(screen.getByRole("link", { name: "View all" })).toHaveAttribute("href", "/recipes");
     fireEvent.click(forYou());
