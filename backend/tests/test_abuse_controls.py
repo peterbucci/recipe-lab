@@ -34,6 +34,8 @@ from app.services.abuse_limits import (
     trusted_network_signal_signature,
 )
 
+_RATE_LIMIT_WINDOW_START = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
 
 def _settings(**overrides: object) -> Settings:
     values: dict[str, object] = {
@@ -280,7 +282,7 @@ def test_account_and_network_limits_are_durable_before_endpoint_rollback(
         abuse_rate_limit_publication_network=10,
     )
     policy = RateLimitPolicy(operation="publication", account_limit=1, network_limit=10)
-    now = datetime.now(UTC)
+    now = _RATE_LIMIT_WINDOW_START
     with Session(bind=migrated_engine) as first:
         enforce_request_rate_limit(
             first,
@@ -306,7 +308,7 @@ def test_account_and_network_limits_are_durable_before_endpoint_rollback(
             )
 
     assert caught.value.code == "rate_limit_exceeded"
-    assert 1 <= int(caught.value.headers["Retry-After"]) <= 60
+    assert caught.value.headers["Retry-After"] == "59"
 
     with Session(bind=migrated_engine) as lookup:
         rows = list(
@@ -326,7 +328,7 @@ def test_account_and_network_limits_are_durable_before_endpoint_rollback(
 
 def test_oidc_identity_limit_covers_first_account_attempts(migrated_engine: Engine) -> None:
     settings = _settings(abuse_rate_limit_auth_identity=1)
-    now = datetime.now(UTC)
+    now = _RATE_LIMIT_WINDOW_START
     with Session(bind=migrated_engine) as first:
         enforce_oidc_identity_rate_limit(
             first,
@@ -357,6 +359,30 @@ def test_oidc_identity_limit_covers_first_account_attempts(migrated_engine: Engi
     assert caught.value.code == "rate_limit_exceeded"
     with Session(bind=migrated_engine) as cleanup, cleanup.begin():
         cleanup.execute(delete(AbuseRateLimitBucket))
+
+
+def test_identity_limit_resets_at_the_minute_boundary(db_session: Session) -> None:
+    settings = _settings(abuse_rate_limit_auth_identity=1)
+    subject = f"boundary-{uuid4()}"
+    boundary = _RATE_LIMIT_WINDOW_START + timedelta(minutes=1)
+
+    def attempt(at: datetime) -> None:
+        enforce_oidc_identity_rate_limit(
+            db_session,
+            settings=settings,
+            issuer="https://identity.test",
+            subject=subject,
+            now=at,
+        )
+
+    attempt(boundary - timedelta(seconds=2))
+    with pytest.raises(RateLimitExceededError) as caught:
+        attempt(boundary - timedelta(microseconds=1))
+    assert caught.value.headers["Retry-After"] == "1"
+
+    attempt(boundary)
+    with pytest.raises(RateLimitExceededError):
+        attempt(boundary + timedelta(seconds=1))
 
 
 def test_unrelated_traffic_prunes_expired_pseudonymous_buckets(
@@ -559,7 +585,7 @@ def test_separate_signed_networks_receive_separate_durable_limits(
 ) -> None:
     settings = _settings(abuse_rate_limit_interaction_network=1)
     policy = RateLimitPolicy(operation="interaction", account_limit=None, network_limit=1)
-    now = datetime.now(UTC)
+    now = _RATE_LIMIT_WINDOW_START
     timestamp = int(now.timestamp())
     subjects = [
         client_network_subject(
