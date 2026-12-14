@@ -206,6 +206,18 @@ jobs:
           else
             rollback_sha="$(git rev-parse --verify "$MANUAL_ROLLBACK_REF^{commit}")"
           fi
+          # For the December dependency repair, roll back to the same application
+          # with patched packages. Manual rehearsals always use the requested ref.
+          if [[ "$EVENT_NAME" != "workflow_dispatch" && "$rollback_sha" == "240fa05a40ebe830ba174bf0f6bf88ea48f25684" ]]; then
+            patched="1939a09fa6104ccc6ff4a3a2e3e777685e3e2da9"
+            git merge-base --is-ancestor "$rollback_sha" "$patched"
+            git diff --exit-code "$rollback_sha" "$patched" -- . \
+              ':(exclude)backend/Dockerfile' ':(exclude)frontend/Dockerfile' \
+              ':(exclude)frontend/package.json' ':(exclude)frontend/package-lock.json' \
+              ':(exclude)uv.lock'
+            echo "Using dependency-only backport $patched for rollback of $rollback_sha"
+            rollback_sha="$patched"
+          fi
           if [[ ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ \
             || ! "$rollback_sha" =~ ^[0-9a-f]{40}$ \
             || "$rollback_sha" == "0000000000000000000000000000000000000000" \
