@@ -457,7 +457,7 @@ export async function withdrawRootRecipe(
     exact: true,
   });
   await rootCard
-    .getByRole("button", { name: `Withdraw ${rootTitle}` })
+    .getByRole("button", { name: `Withdraw recipe, ${rootTitle}` })
     .click();
   const withdrawalResponse = alice.waitForResponse(
     (response) =>

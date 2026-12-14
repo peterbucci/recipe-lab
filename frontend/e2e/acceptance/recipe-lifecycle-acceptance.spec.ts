@@ -323,7 +323,7 @@ test.describe("recipe visibility and account lifecycle acceptance", () => {
       exact: true,
     });
     await sourceCard
-      .getByRole("button", { name: `Withdraw ${sourceTitle}`, exact: true })
+      .getByRole("button", { name: `Withdraw recipe, ${sourceTitle}`, exact: true })
       .click();
     const withdrawalResponse = page.waitForResponse(
       (response) =>
@@ -408,7 +408,7 @@ test.describe("recipe visibility and account lifecycle acceptance", () => {
         response.url().endsWith(`/api/recipes/${sourceId}/visibility`),
     );
     await sourceCard
-      .getByRole("button", { name: `Restore ${sourceTitle}`, exact: true })
+      .getByRole("button", { name: `Restore to public, ${sourceTitle}`, exact: true })
       .click();
     expect((await restoreResponse).status()).toBe(200);
     await expect(page.getByRole("status").filter({
