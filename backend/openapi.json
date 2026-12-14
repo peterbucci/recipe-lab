@@ -6873,15 +6873,9 @@
               }
             ],
             "title": "Updated At"
-          },
-          "user_id": {
-            "format": "uuid",
-            "title": "User Id",
-            "type": "string"
           }
         },
         "required": [
-          "user_id",
           "personalized",
           "contribute",
           "contribution_since",
@@ -11616,6 +11610,24 @@
               "title": "Page",
               "type": "integer"
             }
+          },
+          {
+            "description": "Quoted revision from the latest settings response.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Quoted revision from the latest settings response.",
+              "title": "If-Match"
+            }
           }
         ],
         "responses": {
@@ -11648,6 +11660,16 @@
               }
             },
             "description": "Pilot unavailable or request not allowed."
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The session or settings revision changed."
           },
           "413": {
             "content": {

@@ -29,7 +29,7 @@ const ON = {
   featured_receipt: "receipt", featured_version_ids: [VERSION],
 };
 const PAGE = {
-  page: 1, has_more: true, user_id: USER, personalized: true, contribute: false,
+  page: 1, has_more: true, personalized: true, contribute: false,
   contribution_since: null, updated_at: null, exposures: [], dismissals: [],
 };
 const fetchMock = vi.fn<typeof fetch>();
@@ -42,7 +42,6 @@ function Fixture({ initial = OFF }: { initial?: RecommendationSettings }) {
       <button onClick={() => setShow(true)}>Open settings</button>
       {show && (
         <RecommendationSettingsPanel
-          userId={USER}
           settings={settings}
           onChange={setSettings}
           onClose={() => setShow(false)}
@@ -253,23 +252,47 @@ describe("recommendation data export", () => {
     fetchMock.mockResolvedValueOnce(Response.json({
       ...PAGE, exposures: [{ ...entry, receipt: "private" }], private: "secret",
     })).mockResolvedValueOnce(Response.json({
-      ...PAGE, dismissals: [hidden], page: 2, has_more: false,
+      ...PAGE, dismissals: [hidden], page: 2, has_more: false, user_id: USER, revision: ON.revision,
     }));
-    const data = await exportRecommendationData(USER, new AbortController().signal);
-    expect(data.exposures).toEqual([entry]);
-    expect(data.dismissals).toEqual([hidden]);
-    expect(data).not.toHaveProperty("private");
+    const data = await exportRecommendationData(ON.revision, new AbortController().signal);
+    expect(data).toEqual({
+      personalized: true, contribute: false, updated_at: null, contribution_since: null,
+      exposures: [entry], dismissals: [hidden],
+    });
     expect(fetchMock.mock.calls.map(([url]) => url))
       .toEqual([`${BASE}/export?page=1`, `${BASE}/export?page=2`]);
+    for (const [, options] of fetchMock.mock.calls) {
+      expect(options?.method).toBe("GET");
+      expect(new Headers(options?.headers).get("If-Match")).toBe(`"${ON.revision}"`);
+    }
   });
 
-  it.each([{ user_id: RECIPE }, { page: 1 }, { updated_at: "2026-11-09T00:00:00Z" }])(
-    "discards all pages if identity or pagination changes %#", async (delta) => {
+  it.each([{ page: 1 }, { updated_at: "2026-11-09T00:00:00Z" }])(
+    "discards all pages if the page number or update time is inconsistent %#", async (delta) => {
       fetchMock.mockResolvedValueOnce(Response.json(PAGE))
         .mockResolvedValueOnce(Response.json({ ...PAGE, page: 2, has_more: false, ...delta }));
-      await expect(exportRecommendationData(USER, new AbortController().signal)).rejects.toThrow();
+      await expect(exportRecommendationData(ON.revision, new AbortController().signal)).rejects.toThrow();
     },
   );
+
+  it("stops without a partial download if the session or choices change before page two", async () => {
+    const user = userEvent.setup();
+    const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(Response.json(PAGE))
+      .mockResolvedValueOnce(Response.json({
+        error: { code: "stale_recommendation_settings" },
+      }, { status: 412 }));
+    render(<Fixture initial={ON} />);
+    await user.click(screen.getByText("Open settings"));
+    const button = screen.getByText("Download my data");
+    await user.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/reload this page/i);
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    await user.click(button);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get("If-Match")).toBe(`"${ON.revision}"`);
+    expect(download).not.toHaveBeenCalled();
+  });
 
   it("cancels unfinished downloads on close", async () => {
     const user = userEvent.setup();

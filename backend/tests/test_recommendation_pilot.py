@@ -176,12 +176,13 @@ def _assert_stale(client: TestClient, undo: str, headers: dict[str, str]) -> Non
     for response in (
         client.put(SETTINGS, json={"personalized": False, "contribute": True}, headers=headers),
         client.delete(undo, headers=headers),
+        client.get(f"{SHELF}/export?page=2", headers=headers),
     ):
         assert response.status_code == 412
         assert response.json()["error"]["code"] == "stale_recommendation_settings"
 
 
-def test_stale_or_unquoted_revision_cannot_change_choices_or_undo(pilot: Pilot) -> None:
+def test_stale_or_unquoted_revision_cannot_change_choices_undo_or_export(pilot: Pilot) -> None:
     client = pilot.client
     undo = _hide_first_recipe(client)
     stale = settings_headers(client)
@@ -410,7 +411,10 @@ def test_expired_displays_are_excluded_from_export_and_purged_without_undoing_fe
     assert client.post(DISPLAYS, json=recent).status_code == 204
     assert len(pilot.exposures()) == 2
 
-    export = client.get(f"{SHELF}/export")
+    headers = settings_headers(client)
+    export = client.get(f"{SHELF}/export", headers=headers)
+    assert str(pilot.alice.user_id) not in export.text
+    assert "user_id" not in export.json()
     assert export.headers["cache-control"] == "private, no-store"
     assert "receipt" not in export.text
     assert [e["recipe_version_id"] for e in export.json()["exposures"]] == [
@@ -426,9 +430,14 @@ def test_expired_displays_are_excluded_from_export_and_purged_without_undoing_fe
         assert purge_expired_exposures(session, expiry) == 1
         assert purge_expired_exposures(session, expiry) == 0
     assert [str(e.recipe_version_id) for e in pilot.exposures()] == [recent["recipe_version_id"]]
-    assert client.get(f"{SHELF}/export").json() == export.json()
+    assert client.get(f"{SHELF}/export", headers=headers).json() == export.json()
     authenticate_client(client, pilot.bob)
-    other = client.get(f"{SHELF}/export", params={"user_id": str(pilot.alice.user_id)}).json()
+    assert client.get(f"{SHELF}/export", headers=headers).status_code == 412
+    other = client.get(
+        f"{SHELF}/export",
+        headers=settings_headers(client),
+        params={"user_id": str(pilot.alice.user_id)},
+    ).json()
     assert not other["exposures"] and not other["dismissals"]
 
 

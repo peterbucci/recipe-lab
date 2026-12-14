@@ -3557,11 +3557,6 @@ export type components = {
             readonly personalized: boolean;
             /** Updated At */
             readonly updated_at: string | null;
-            /**
-             * User Id
-             * Format: uuid
-             */
-            readonly user_id: string;
         };
         /** RecommendationFeedback */
         readonly RecommendationFeedback: {
@@ -6690,7 +6685,10 @@ export interface operations {
             readonly query?: {
                 readonly page?: number;
             };
-            readonly header?: never;
+            readonly header?: {
+                /** @description Quoted revision from the latest settings response. */
+                readonly "If-Match"?: string | null;
+            };
             readonly path?: never;
             readonly cookie?: never;
         };
@@ -6716,6 +6714,15 @@ export interface operations {
             };
             /** @description Pilot unavailable or request not allowed. */
             readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The session or settings revision changed. */
+            readonly 412: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

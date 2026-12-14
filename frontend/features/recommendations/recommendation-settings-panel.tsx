@@ -13,7 +13,6 @@ import {
 } from "./recommendations-api";
 
 interface PanelProps {
-  userId: string;
   settings: RecommendationSettings;
   onChange: (next: RecommendationSettings) => void;
   onClose: () => void;
@@ -31,7 +30,7 @@ function download(data: Awaited<ReturnType<typeof exportRecommendationData>>) {
   }
 }
 
-export function RecommendationSettingsPanel({ userId, settings, onChange, onClose }: PanelProps) {
+export function RecommendationSettingsPanel({ settings, onChange, onClose }: PanelProps) {
   const id = useId();
   // The draft belongs to the version the member reviewed when opening this dialog.
   const [revision] = useState(settings.revision);
@@ -70,7 +69,7 @@ export function RecommendationSettingsPanel({ userId, settings, onChange, onClos
         onChange({ ...settings, hidden: settings.hidden.filter((item) => item.recipe_id !== recipeId) });
         setNotice("Recipe removed from your hidden list.");
       } else if (action === "export") {
-        const data = await exportRecommendationData(userId, signal);
+        const data = await exportRecommendationData(revision, signal);
         if (signal.aborted) return;
         download(data);
         setNotice("Your download is ready.");

@@ -58,11 +58,11 @@ All paths below are relative to `/api/my/recommendations`. Writes require a sess
 
 | Request | Behavior |
 | --- | --- |
-| `GET /settings`, `PUT /settings` | Read or replace both choices. The response includes hidden recipes and, when eligible, the Featured receipt and exact list. PUT and DELETE require the quoted settings `revision` in `If-Match`. A different session or changed choices cause HTTP 412. Reload before retrying. |
+| `GET /settings`, `PUT /settings` | Read or replace both choices. The response includes hidden recipes and, when eligible, the Featured receipt and exact list. PUT, DELETE and every export page require the quoted settings `revision` in `If-Match`. A different session or changed choices cause HTTP 412. Reload before retrying. |
 | `POST /displays` | Send the receipt, zero-based position and exact version. Only the matching member and a still-public current version qualify. Retrying a position creates no duplicate. |
 | `POST /dismissals` | **Not interested** appears on a confirmed For you card. The API checks that exact display again and accepts an optional `taste`, `seen` or `diet` code. The button sends no reason. No prose is stored. |
 | `DELETE /dismissals/{recipe_id}` | **Undo** or **Hidden recipes** restores the stable recipe even after opting out. Earlier acknowledged positions cannot undo the restoration through a delayed dismissal. |
-| `GET /export?page=1` | **Download my data** exports this account's choices, timestamps, unexpired estimated displays and active dismissals. Each page holds up to 100 of each record type. The browser stops with an error above 100 pages. Signing keys and receipts stay private. |
+| `GET /export?page=1` | **Download my data** exports this account's choices, timestamps, unexpired estimated displays and active dismissals. Each page holds up to 100 of each record type. The browser stops with an error above 100 pages. Downloads exclude account IDs, signing keys and receipts. |
 
 Dismissing a recipe excludes future editions of that recipe from personal results. Public Featured, ordinary discovery and other cooks' adaptations remain available. Dismissals last until restored or the account is deleted. Account deletion erases all pilot rows. [Isolated recovery](reference/recovery.md) clears the entire pilot so an old backup cannot reinstate revoked choices or reversed dismissals.
 

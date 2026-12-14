@@ -172,7 +172,6 @@ function RecipeShelf({ userId, featured }: { userId: string | null; featured: Fe
 
       {panelOpen && settings && userId && (
         <RecommendationSettingsPanel
-          userId={userId}
           settings={settings}
           onChange={(next) => {
             preferences.setSettings(next);

@@ -132,7 +132,6 @@ def export_recommendation_data(
         .limit(EXPORT_PAGE_SIZE + 1)
     ).all()
     return RecommendationExport(
-        user_id=user_id,
         personalized=settings.personalized if settings else False,
         contribute=settings.contribute if settings else False,
         contribution_since=settings.contribution_since if settings else None,

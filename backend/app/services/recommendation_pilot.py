@@ -68,11 +68,14 @@ def _revision(session_id: UUID, member: RecommendationSettings | None) -> str:
     return hashlib.sha256(session_id.bytes + key).hexdigest()
 
 
-def _require_current_settings(
-    session_id: UUID, member: RecommendationSettings | None, if_match: str | None
-) -> None:
+def require_current_settings(
+    session: Session, actor: UUID, session_id: UUID, if_match: str | None
+) -> RecommendationSettings | None:
+    """Bind changes and every export page to the session that read the choices."""
+    member = session.get(RecommendationSettings, actor)
     if if_match != f'"{_revision(session_id, member)}"':
         raise StaleSettings
+    return member
 
 
 class _Receipt(BaseModel):
@@ -151,9 +154,10 @@ def read_or_update_settings(
 ) -> RecommendationSettingsResponse:
     if not settings.member_recommendations_enabled:
         raise PilotDisabled
-    member = session.get(RecommendationSettings, actor)
-    if choices is not None:
-        _require_current_settings(session_id, member, if_match)
+    if choices is None:
+        member = session.get(RecommendationSettings, actor)
+    else:
+        member = require_current_settings(session, actor, session_id, if_match)
         if member is None:
             member = RecommendationSettings(user_id=actor, personalized=False, contribute=False)
             session.add(member)
@@ -248,5 +252,5 @@ def record_display_or_feedback(
 def undo_dismissal(
     session: Session, actor: UUID, recipe_id: UUID, session_id: UUID, if_match: str | None
 ) -> None:
-    _require_current_settings(session_id, session.get(RecommendationSettings, actor), if_match)
+    require_current_settings(session, actor, session_id, if_match)
     remove_hidden_recipe(session, actor, recipe_id, utc_now())

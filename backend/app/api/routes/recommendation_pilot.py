@@ -26,6 +26,7 @@ from app.services.recommendation_pilot import (
     PilotDisabled,
     read_or_update_settings,
     record_display_or_feedback,
+    require_current_settings,
     undo_dismissal,
 )
 
@@ -123,18 +124,20 @@ def remove_dismissal(
     return Response(status_code=204, headers=private_no_store_headers())
 
 
-@router.get("/export")
+@router.get("/export", responses=SETTINGS_ERRORS)
 def export_recommendations(
     response: Response,
     session: SessionDependency,
     authenticated: RequiredUntouchedAuthenticatedSessionDependency,
     settings: SettingsDependency,
     page: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
+    if_match: SettingsRevision = None,
 ) -> RecommendationExport:
     apply_private_no_store(response)
     actor = lock_active_member_actor(session, authenticated)
     if not settings.research.member_recommendations_enabled:
         raise PilotDisabled
+    require_current_settings(session, actor, authenticated.session_id, if_match)
     result = export_recommendation_data(session, actor, page=page)
     session.commit()
     return result

@@ -106,19 +106,21 @@ function parseResponse(
 async function request(
   path: string,
   signal: AbortSignal,
-  write?:
+  options?:
+    | { method: "GET"; revision: string }
     | { method: "PUT"; body: Choices; revision: string }
     | { method: "POST"; body: Feedback | RecommendationDisplay }
     | { method: "DELETE"; revision: string },
 ) {
   signal.throwIfAborted();
+  const write = options?.method === "GET" ? undefined : options;
   const common = { signal, sessionExpiry: "local", errorContract: ERROR_CONTRACT } as const;
   const empty = write && write.method !== "PUT";
   const headers = new Headers();
   if (write && write.method !== "DELETE") headers.set("Content-Type", "application/json");
-  if (write && write.method !== "POST") {
-    if (!isRevision(write.revision)) throw new Error("Invalid settings revision.");
-    headers.set("If-Match", `"${write.revision}"`);
+  if (options && options.method !== "POST") {
+    if (!isRevision(options.revision)) throw new Error("Invalid settings revision.");
+    headers.set("If-Match", `"${options.revision}"`);
   }
   try {
     const response = await browserApiRequest(ROOT + path, write ? {
@@ -131,7 +133,7 @@ async function request(
       body: write.method === "DELETE" ? undefined : JSON.stringify(write.body),
       responseBody: empty ? "empty" : "json",
     } : {
-      ...common, kind: "query", retry: "never", timeoutMs: 1_500,
+      ...common, kind: "query", headers, retry: "never", timeoutMs: 1_500,
     });
     signal.throwIfAborted();
     if (response.status !== (empty ? 204 : 200)) throw new Error("Invalid recommendation response.");
@@ -264,32 +266,32 @@ function dismissal(value: unknown): ExportPage["dismissals"][number] {
   throw new Error("Invalid recommendation dismissal.");
 }
 
-export async function exportRecommendationData(userId: string, signal: AbortSignal) {
+export async function exportRecommendationData(revision: string, signal: AbortSignal) {
   const exposures: ExportPage["exposures"][number][] = [];
   const dismissals: ExportPage["dismissals"][number][] = [];
-  let revision: string | null | undefined;
+  let updatedAt: string | null | undefined;
   // An invalid cursor must not trigger unbounded downloads or silently truncate data.
   for (let page = 1; page <= 100; page++) {
-    const data = await request(`/export?page=${page}`, signal);
+    const data = await request(`/export?page=${page}`, signal, { method: "GET", revision });
     if (
-      !isRecord(data) || data.page !== page || data.user_id !== userId ||
+      !isRecord(data) || data.page !== page ||
       typeof data.has_more !== "boolean" || typeof data.personalized !== "boolean" ||
       typeof data.contribute !== "boolean" ||
       (data.updated_at !== null && !timestamp(data.updated_at)) ||
       (data.contribution_since !== null && !timestamp(data.contribution_since)) ||
-      (revision !== undefined && revision !== data.updated_at) ||
+      (updatedAt !== undefined && updatedAt !== data.updated_at) ||
       !Array.isArray(data.exposures) || data.exposures.length > 100 ||
       !Array.isArray(data.dismissals) || data.dismissals.length > 100
     ) {
       throw new Error("Inconsistent recommendation export.");
     }
-    revision = data.updated_at;
+    updatedAt = data.updated_at;
     exposures.push(...data.exposures.map(exposure));
     dismissals.push(...data.dismissals.map(dismissal));
     if (!data.has_more) {
       return {
-        user_id: userId, personalized: data.personalized, contribute: data.contribute,
-        updated_at: revision, contribution_since: data.contribution_since, exposures, dismissals,
+        personalized: data.personalized, contribute: data.contribute,
+        updated_at: updatedAt, contribution_since: data.contribution_since, exposures, dismissals,
       };
     }
   }

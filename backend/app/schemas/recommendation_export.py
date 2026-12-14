@@ -27,7 +27,6 @@ class DismissalExport(BaseModel):
 class RecommendationExport(BaseModel):
     """One member's private pilot data. Never include a receipt or signing material."""
 
-    user_id: UUID
     personalized: bool
     contribute: bool
     contribution_since: datetime | None
