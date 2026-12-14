@@ -20,6 +20,7 @@ export interface RecipeCardEngagementSummary {
 
 interface RecipeCardProps {
   actions?: ReactNode;
+  toplineAction?: ReactNode;
   destination?: "current" | "exact";
   engagement?: RecipeCardEngagementSummary;
   publiclyAccessible?: boolean;
@@ -30,6 +31,7 @@ interface RecipeCardProps {
 
 export function RecipeCard({
   actions,
+  toplineAction,
   destination = "current",
   engagement,
   publiclyAccessible = true,
@@ -100,6 +102,7 @@ export function RecipeCard({
         <RecipeCardEngagement
           averageRating={engagement.averageRating}
           lineageLabel={engagementLineage}
+          toplineAction={toplineAction}
           ratingCount={engagement.ratingCount}
           recipeVersionId={recipe.id}
           returnTo={recipePath}

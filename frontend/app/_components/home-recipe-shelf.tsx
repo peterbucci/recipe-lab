@@ -1,7 +1,8 @@
 "use client";
 
+import { Info } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { useAuthSession } from "../../features/auth/auth-session-provider";
 import type { MemberRecommendationItem } from "../../features/recommendations/recommendations-api";
@@ -17,6 +18,55 @@ const reasons: Record<MemberRecommendationItem["reason_code"], string> = {
   similar_adapted: "Uses an ingredient from a recipe you adapted.",
   similar_viewed: "Uses an ingredient from a recipe you viewed.",
 };
+
+function RecipeReason({ code }: { code: MemberRecommendationItem["reason_code"] }) {
+  const id = useId();
+  const container = useRef<HTMLDivElement>(null);
+  const [show, setShow] = useState<"hover" | "focus" | "tap" | null>(null);
+
+  useEffect(() => {
+    if (!show) return;
+    function dismiss(event: PointerEvent) {
+      if (!container.current?.contains(event.target as Node)) setShow(null);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === "Escape") setShow(null);
+    }
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [show]);
+
+  return (
+    <div
+      className="home-shelf-reason"
+      ref={container}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") setShow((current) => current ?? "hover");
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === "mouse" && show !== "focus") setShow(null);
+      }}
+    >
+      <button
+        type="button"
+        aria-label="Why this recipe?"
+        aria-describedby={id}
+        onFocus={() => setShow((current) => current ?? "focus")}
+        onBlur={() => setShow(null)}
+        onClick={() => setShow((current) => current === "tap" ? null : "tap")}
+      >
+        <Info aria-hidden="true" size={15} strokeWidth={1.8} />
+      </button>
+      <span id={id} role="tooltip" hidden={!show}>
+        {reasons[code]}
+      </span>
+    </div>
+  );
+}
 
 type Featured = FeaturedRecipeList | null;
 
@@ -173,12 +223,7 @@ function RecipeShelf({ userId, featured }: { userId: string | null; featured: Fe
                   saveCount: recipe.save_count,
                 }}
                 recipe={recipe}
-                actions={reason_code ? (
-                  <details className="home-shelf-reason">
-                    <summary>Why this recipe?</summary>
-                    <p>{reasons[reason_code]}</p>
-                  </details>
-                ) : undefined}
+                toplineAction={reason_code ? <RecipeReason code={reason_code} /> : undefined}
               />
             ))}
           </RecipeCardViewerStateProvider>

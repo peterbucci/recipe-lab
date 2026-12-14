@@ -147,15 +147,63 @@ describe("Home recipe shelf", () => {
       "href", `/recipes/${pasta.id}`,
     );
     expect(fetchRecipeViewerStates).toHaveBeenLastCalledWith([pasta.id], expect.any(AbortSignal));
-    const reason = screen.getByText("Why this recipe?");
-    reason.focus();
+    const reason = screen.getByRole("button", { name: "Why this recipe?" });
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    await user.tab(); // View all
+    await user.tab(); // The adaptation's source
+    await user.tab();
     expect(reason).toHaveFocus();
-    await user.click(reason);
-    expect(screen.getByText("Uses an ingredient from a recipe you saved.")).toBeVisible();
+    expect(reason).toHaveAccessibleDescription("Uses an ingredient from a recipe you saved.");
+    expect(screen.getByRole("tooltip")).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(reason).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("tooltip")).toBeVisible();
+    await user.tab();
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Featured" }));
     expectFeatured();
     expect(screen.getByRole("list")).toBe(grid);
+  });
+
+  it("keeps the explanation visible when the pointer moves from the icon to the tip", async () => {
+    const user = userEvent.setup();
+    request.mockResolvedValueOnce(response());
+    renderShelf();
+    expect(screen.queryByRole("button", { name: "Why this recipe?" })).not.toBeInTheDocument();
+    await user.click(forYou());
+    const reason = await screen.findByRole("button", { name: "Why this recipe?" });
+    await user.hover(reason);
+    const tip = screen.getByRole("tooltip");
+    expect(tip).toHaveTextContent("Uses an ingredient from a recipe you saved.");
+    await user.hover(tip);
+    expect(tip).toBeVisible();
+    await user.unhover(tip);
+    expect(tip).not.toBeVisible();
+    await user.hover(reason);
+    await user.keyboard("{Escape}");
+    expect(tip).not.toBeVisible();
+    expect(forYou()).toHaveFocus();
+  });
+
+  it("toggles the explanation on tap and dismisses it on an outside tap", async () => {
+    const user = userEvent.setup();
+    request.mockResolvedValueOnce(response());
+    renderShelf();
+    await user.click(forYou());
+    const reason = await screen.findByRole("button", { name: "Why this recipe?" });
+    const tap = (target: Element) => user.pointer({ keys: "[TouchA]", target });
+    await tap(reason);
+    expect(screen.getByRole("tooltip")).toBeVisible();
+    await tap(reason);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    await tap(reason);
+    expect(screen.getByRole("tooltip")).toBeVisible();
+    await tap(document.body);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it("falls back in place for missing evidence and errors, then retries on demand", async () => {
