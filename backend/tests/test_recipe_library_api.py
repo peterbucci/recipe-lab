@@ -490,6 +490,8 @@ def test_public_authorship_profiles_and_chain_are_truthful_and_public_safe(
     assert {item["author"]["id"] for item in profile_body["items"]} == {str(MEMBER_A_ID)}
     assert str(HIDDEN_PARENT_ID) not in {item["id"] for item in profile_body["items"]}
     profile_cards = {item["id"]: item for item in profile_body["items"]}
+    for version_id, card in profile_cards.items():
+        assert card == cards[version_id]
     assert profile_cards[str(GRANDCHILD_ID)]["average_rating"] == 4.5
     assert profile_cards[str(GRANDCHILD_ID)]["rating_count"] == 2
     assert profile_cards[str(GRANDCHILD_ID)]["save_count"] == 1

@@ -12,9 +12,11 @@ from app.models import (
     User,
 )
 from app.repositories.recipe_drafts import RecipeDraftBrowseItem
+from app.repositories.recipes import RecipeCardEngagementAggregate
 from app.schemas.recipe_categories import RecipeCategorySummary
 from app.schemas.recipe_drafts import RecipeDraftKind, RecipeDraftSummaryResponse
 from app.schemas.recipes import (
+    RecipeCardSummary,
     RecipeIngredientResponse,
     RecipeInstructionResponse,
     RecipeSummary,
@@ -134,6 +136,23 @@ def recipe_summary_response(
         author=public_user_reference(version.author),
         parent=(recipe_version_reference(version.parent) if version.parent is not None else None),
         categories=[recipe_category_summary(item) for item in version.categories],
+    )
+
+
+def recipe_card_response[Card: RecipeCardSummary](
+    version: RecipeVersion,
+    *,
+    card_type: type[Card],
+    engagement: RecipeCardEngagementAggregate,
+    adaptation_source: RecipeVersion | None,
+) -> Card:
+    summary = recipe_summary_response(version, adaptation_source=adaptation_source)
+    average_rating = engagement.average_rating
+    return card_type(
+        **summary.model_dump(),
+        average_rating=float(average_rating) if average_rating is not None else None,
+        rating_count=engagement.rating_count,
+        save_count=engagement.save_count,
     )
 
 

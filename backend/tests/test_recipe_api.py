@@ -310,6 +310,9 @@ def test_featured_recipes_include_anonymous_rating_and_save_totals(
         assert "ratings" not in featured
         assert "saves" not in featured
         assert "users" not in featured
+
+        catalog = _page(api_client, page_size=100)
+        assert featured == next(item for item in catalog["items"] if item["id"] == featured["id"])
     finally:
         with Session(bind=seeded_api_engine) as session, session.begin():
             session.execute(delete(RecipeRating).where(RecipeRating.user_id.in_(user_ids)))
@@ -857,6 +860,8 @@ def test_openapi_documents_recipe_and_error_schemas(api_client: TestClient) -> N
     assert featured_responses["200"]["content"]["application/json"]["schema"]["$ref"].endswith(
         "/FeaturedRecipeListResponse"
     )
+    featured_items = schemas["FeaturedRecipeListResponse"]["properties"]["items"]
+    assert featured_items["items"]["$ref"].endswith("/FeaturedRecipeSummary")
     featured_properties = schemas["FeaturedRecipeSummary"]["properties"]
     assert featured_properties["average_rating"]["anyOf"][0]["minimum"] == 1
     assert featured_properties["average_rating"]["anyOf"][0]["maximum"] == 5
