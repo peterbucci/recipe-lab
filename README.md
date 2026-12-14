@@ -4,7 +4,7 @@ Recipe Lab is a version-controlled cooking platform built around a simple idea: 
 
 Instead of overwriting a published recipe, Recipe Lab keeps each published version. A cook can revise their own recipe, make a new recipe based on someone else's version, compare what changed, and trace where a recipe came from.
 
-Ingredients, quantities, instructions, and cooking actions are also stored in a structured form rather than as free text alone. That makes the recipe history useful for more than display: the same data can support comparison, search, duplicate detection, and recommendation experiments.
+Recipe Lab stores ingredients, quantities, instructions, and cooking actions as structured data. The app uses that data to compare versions, search recipes, and flag possible duplicates.
 
 ![Recipe Lab home and recipe catalog](frontend/baselines/baseline-desktop-chromium/home-normal.png)
 
@@ -29,7 +29,7 @@ That gives the app a few useful behaviors:
 The current implementation includes:
 
 - public recipe browsing, search, categories, sorting, and recipe pages;
-- private recipe drafts with autosave-safe revision handling;
+- private drafts with revision checks that prevent stale saves from overwriting newer edits;
 - recipe history, adaptations, revisions, and version comparison;
 - structured ingredients, measurements, instructions, and cooking actions;
 - saved recipes, ratings, views, cook profiles, follows, and activity feeds;
@@ -37,7 +37,13 @@ The current implementation includes:
 - recipe reporting and a separate moderator workflow;
 - OpenID Connect authentication with local application sessions;
 - account deletion and recovery-aware data lifecycle handling;
-- duplicate-recipe review based on structured recipe fingerprints;
+- duplicate-recipe review based on structured recipe fingerprints.
+
+## Recommendation experiments
+
+Everyone sees the same handpicked Featured recipes. The [recommendations API](docs/recommendations.md) serves `baseline-v1` as a research preview. The frontend does not call it, and the portfolio demo disables it.
+
+The [offline evaluator](ml/README.md) compares the baseline with content-based, collaborative, and hybrid ranking. The published results use synthetic data and cannot tell us which approach works best for real cooks.
 
 ## Stack
 
@@ -48,7 +54,7 @@ The current implementation includes:
 | Database       | PostgreSQL                                                             |
 | Authentication | OpenID Connect Authorization Code + PKCE, opaque application sessions  |
 | Testing        | Vitest, pytest, Playwright, accessibility and visual regression checks |
-| Research       | Python, NumPy/pandas/scikit-learn-based evaluation tooling             |
+| Research       | Python, deterministic offline ranking and evaluation                   |
 | Runtime        | Docker / Docker Compose                                                |
 
 ## Running it locally
@@ -78,7 +84,7 @@ For environment variables, authentication setup, database migration guidance, an
 
 ## Verification
 
-The main repository checks are exposed through:
+Set up the [test environment](docs/testing.md#test-environment), then run these checks from the repository root.
 
 ```powershell
 python scripts/run_quality_gate.py contracts lint types
@@ -97,7 +103,7 @@ Additional browser, visual, performance, production-image, recovery, and release
 - [Testing](docs/testing.md) — test tiers and what each one is intended to prove
 - [Operations](docs/operations.md) — runtime operation, observability, backup/recovery, and production tooling
 - [API contracts](docs/api-contracts.md) — OpenAPI and generated frontend contracts
-- [Recommendations](docs/recommendations.md) — offline recommendation and evaluation work
+- [Recommendations](docs/recommendations.md) — baseline API, offline experiments, and evaluation limits
 - [Data model reference](docs/reference/data-model.md) — database-level entities, relationships, and constraints
 - [Recovery reference](docs/reference/recovery.md) — detailed recovery and rollback procedures
 - [Configuration reference](docs/reference/configuration.md) — complete runtime configuration reference

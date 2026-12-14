@@ -6,7 +6,6 @@ from app.api.cache import apply_private_no_store
 from app.api.dependencies import RequiredAuthenticatedSessionDependency, SessionDependency
 from app.api.errors import ApiError
 from app.api.member_context import lock_active_member_actor
-from app.models import RecipeVersion
 from app.pagination import PageParams
 from app.repositories.auth import get_user_by_handle
 from app.repositories.member_follows import count_followers
@@ -19,7 +18,6 @@ from app.repositories.recipe_libraries import (
     browse_my_saved_recipes,
 )
 from app.repositories.recipes import (
-    RecipeCardEngagementAggregate,
     browse_public_recipe_versions_by_author,
     get_public_recipe_adaptation_sources,
     get_recipe_card_engagement_aggregates,
@@ -37,6 +35,7 @@ from app.schemas.recipe_libraries import (
 from app.schemas.recipes import RecipeCardSummary
 from app.services.recipe_responses import (
     public_user_reference,
+    recipe_card_response,
     recipe_draft_summary_response,
     recipe_summary_response,
 )
@@ -64,24 +63,6 @@ def _library_counts(counts: StoredMyRecipeLibraryCounts) -> MyRecipeLibraryCount
         published=counts.published,
         saved=counts.saved,
         withdrawn=counts.withdrawn,
-    )
-
-
-def _card_summary(
-    recipe: RecipeVersion,
-    engagement: RecipeCardEngagementAggregate,
-    adaptation_source: RecipeVersion | None,
-) -> RecipeCardSummary:
-    summary = recipe_summary_response(
-        recipe,
-        adaptation_source=adaptation_source,
-    )
-    average_rating = engagement.average_rating
-    return RecipeCardSummary(
-        **summary.model_dump(),
-        average_rating=float(average_rating) if average_rating is not None else None,
-        rating_count=engagement.rating_count,
-        save_count=engagement.save_count,
     )
 
 
@@ -132,10 +113,11 @@ def public_cook_profile(
         follower_count=count_followers(session, user_id=cook.id),
         description=cook.profile_description,
         items=[
-            _card_summary(
+            recipe_card_response(
                 recipe,
-                engagement[recipe.id],
-                adaptation_sources.get(recipe.id),
+                card_type=RecipeCardSummary,
+                engagement=engagement[recipe.id],
+                adaptation_source=adaptation_sources.get(recipe.id),
             )
             for recipe in stored.items
         ],

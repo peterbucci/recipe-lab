@@ -24,7 +24,6 @@ from app.repositories.recipe_diffs import (
 )
 from app.repositories.recipes import (
     PublicRecipeHistoryEntry,
-    RecipeCardEngagementAggregate,
     browse_recipe_versions,
     get_current_recipe_version,
     get_public_recipe_adaptation_sources,
@@ -51,6 +50,7 @@ from app.schemas.recipes import (
 from app.services.recipe_diffs import build_recipe_diff
 from app.services.recipe_responses import (
     public_user_reference,
+    recipe_card_response,
     recipe_ingredient_response,
     recipe_instruction_response,
     recipe_summary_response,
@@ -114,40 +114,6 @@ DIFF_ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
         ),
     },
 }
-
-
-def _featured_summary(
-    version: RecipeVersion,
-    engagement: RecipeCardEngagementAggregate,
-    adaptation_source: RecipeVersion | None,
-) -> FeaturedRecipeSummary:
-    average_rating = engagement.average_rating
-    return FeaturedRecipeSummary(
-        **recipe_summary_response(
-            version,
-            adaptation_source=adaptation_source,
-        ).model_dump(),
-        average_rating=float(average_rating) if average_rating is not None else None,
-        rating_count=engagement.rating_count,
-        save_count=engagement.save_count,
-    )
-
-
-def _card_summary(
-    version: RecipeVersion,
-    engagement: RecipeCardEngagementAggregate,
-    adaptation_source: RecipeVersion | None,
-) -> RecipeCardSummary:
-    average_rating = engagement.average_rating
-    return RecipeCardSummary(
-        **recipe_summary_response(
-            version,
-            adaptation_source=adaptation_source,
-        ).model_dump(),
-        average_rating=float(average_rating) if average_rating is not None else None,
-        rating_count=engagement.rating_count,
-        save_count=engagement.save_count,
-    )
 
 
 def _detail_response(
@@ -271,10 +237,11 @@ def browse_recipes(
     )
     return RecipePageResponse(
         items=[
-            _card_summary(
+            recipe_card_response(
                 item,
-                engagement[item.id],
-                adaptation_sources.get(item.id),
+                card_type=RecipeCardSummary,
+                engagement=engagement[item.id],
+                adaptation_source=adaptation_sources.get(item.id),
             )
             for item in result.items
         ],
@@ -310,10 +277,11 @@ def featured_recipes(session: SessionDependency) -> FeaturedRecipeListResponse:
     )
     return FeaturedRecipeListResponse(
         items=[
-            _featured_summary(
+            recipe_card_response(
                 item,
-                engagement[item.id],
-                adaptation_sources.get(item.id),
+                card_type=FeaturedRecipeSummary,
+                engagement=engagement[item.id],
+                adaptation_source=adaptation_sources.get(item.id),
             )
             for item in recipes
         ]
