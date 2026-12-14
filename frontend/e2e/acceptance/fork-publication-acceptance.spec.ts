@@ -91,7 +91,7 @@ async function finishOriginalPublication(
 ): Promise<string> {
   await confirmPublicationRequirements(page);
   await page
-    .getByRole("button", { name: "Review and publish", exact: true })
+    .getByRole("button", { name: "Review & publish", exact: true })
     .click();
   const preflight = await preflightResponse;
   expect(preflight.status()).toBe(201);
@@ -193,7 +193,7 @@ test.describe("cross-user fork publication acceptance", () => {
     );
     await confirmPublicationRequirements(page);
     await page
-      .getByRole("button", { name: "Review and publish version", exact: true })
+      .getByRole("button", { name: "Review & publish version", exact: true })
       .click();
     const preflight = await preflightResponse;
     expect(preflight.status()).toBe(201);

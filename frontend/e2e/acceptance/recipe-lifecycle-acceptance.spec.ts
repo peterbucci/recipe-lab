@@ -125,7 +125,7 @@ async function finishOriginalPublication(
 ): Promise<string> {
   await confirmPublicationRequirements(page);
   await page
-    .getByRole("button", { name: "Review and publish", exact: true })
+    .getByRole("button", { name: "Review & publish", exact: true })
     .click();
   const preflight = await preflightResponse;
   expect(preflight.status(), await preflight.text()).toBe(201);
@@ -218,7 +218,7 @@ async function publishUnchangedFork(
   );
   await confirmPublicationRequirements(page);
   await page
-    .getByRole("button", { name: "Review and publish version", exact: true })
+    .getByRole("button", { name: "Review & publish version", exact: true })
     .click();
   const preflight = await preflightResponse;
   expect(preflight.status(), await preflight.text()).toBe(201);

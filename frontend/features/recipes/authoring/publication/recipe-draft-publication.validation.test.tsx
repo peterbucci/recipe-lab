@@ -21,7 +21,7 @@ describe("RecipeDraftPublication", () => {
   it("requires a confirmed save and publication-complete fields before review", async () => {
     const dirtyPublication = renderPublication({ dirty: true });
     expect(
-      screen.getByRole("button", { name: "Review and publish" }),
+      screen.getByRole("button", { name: "Review & publish" }),
     ).toBeDisabled();
     expect(
       screen.getByText("Save your latest changes before publishing."),
@@ -58,7 +58,7 @@ describe("RecipeDraftPublication", () => {
       onValidation,
     });
     confirmPublication();
-    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
     expect(onValidation).toHaveBeenCalledWith(
       expect.objectContaining({ payload: null }),
     );
@@ -80,7 +80,7 @@ describe("RecipeDraftPublication", () => {
     expect(screen.getByText(/source recipe will not change/i)).toBeVisible();
     confirmPublication();
     fireEvent.click(
-      screen.getByRole("button", { name: "Review and publish version" }),
+      screen.getByRole("button", { name: "Review & publish version" }),
     );
 
     const acknowledgement = await screen.findByRole("checkbox", {
@@ -136,7 +136,7 @@ describe("RecipeDraftPublication", () => {
 
     confirmPublication();
     fireEvent.click(
-      screen.getByRole("button", { name: "Review and publish version" }),
+      screen.getByRole("button", { name: "Review & publish version" }),
     );
     fireEvent.click(
       await screen.findByRole("checkbox", {

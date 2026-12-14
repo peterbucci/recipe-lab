@@ -174,7 +174,7 @@ test.describe("recipe edition acceptance", () => {
       page,
       originalDraftId,
       originalDialog.getByRole("button", {
-        name: "Review and publish",
+        name: "Review & publish",
         exact: true,
       }),
       /reviewed these similar recipes.*publish my recipe anyway/i,
@@ -343,7 +343,7 @@ test.describe("recipe edition acceptance", () => {
       page,
       revisionDraftId,
       revisionDialog.getByRole("button", {
-        name: "Review and publish changes",
+        name: "Review & publish changes",
         exact: true,
       }),
       /reviewed these similar recipes.*publish my changes anyway/i,

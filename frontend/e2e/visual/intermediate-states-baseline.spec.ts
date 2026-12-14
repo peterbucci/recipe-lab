@@ -327,7 +327,7 @@ test("draft editor intermediate normal", async ({ page }, testInfo) => {
   });
   await expect(publishDialog).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Review and publish" }),
+    page.getByRole("button", { name: "Review & publish" }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Draft saved", exact: true }),
@@ -372,7 +372,7 @@ test("unresolved ingredient validation phone", async ({ page }, testInfo) => {
     })
     .check();
   const review = page.getByRole("button", {
-    name: "Review and publish",
+    name: "Review & publish",
     exact: true,
   });
   await review.focus();

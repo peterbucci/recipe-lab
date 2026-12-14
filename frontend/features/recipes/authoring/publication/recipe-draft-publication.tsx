@@ -893,10 +893,10 @@ export function RecipeDraftPublication({
             aria-label={
               pending === null
                 ? isRevision
-                  ? "Review and publish changes"
+                  ? "Review & publish changes"
                   : isAdaptation
-                  ? "Review and publish version"
-                  : "Review and publish"
+                  ? "Review & publish version"
+                  : "Review & publish"
                 : undefined
             }
             disabled={dirty || !publicationConfirmed}

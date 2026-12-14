@@ -368,7 +368,7 @@ export function MemberConnectionsWorkspace({
                       </div>
                       {connection.handle ? (
                         <Link
-                          aria-label={`View ${connection.display_name}’s profile`}
+                          aria-label={`View profile for ${connection.display_name}`}
                           className="button button--secondary"
                           href={`/cooks/${encodeURIComponent(connection.handle)}`}
                         >

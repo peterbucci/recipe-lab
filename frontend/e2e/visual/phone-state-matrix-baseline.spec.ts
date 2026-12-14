@@ -391,7 +391,7 @@ test.describe("phone visual state matrix", () => {
     await captureBaseline(page, "draft-instruction-editor-normal");
     await page.getByRole("tab", { name: "Cooking breakdown" }).click();
     const cookingDetails = page.getByRole("button", {
-      name: "Edit cooking detail 1 for Step 1",
+      name: /^Edit cooking detail 1 for Step 1, /,
     });
     await cookingDetails.click();
     await expect(
@@ -416,7 +416,7 @@ test.describe("phone visual state matrix", () => {
       })
       .check();
     const review = page.getByRole("button", {
-      name: "Review and publish",
+      name: "Review & publish",
       exact: true,
     });
     await review.focus();
@@ -445,7 +445,7 @@ test.describe("phone visual state matrix", () => {
       })
       .check();
     await page
-      .getByRole("button", { name: "Review and publish", exact: true })
+      .getByRole("button", { name: "Review & publish", exact: true })
       .click();
     const publishAnyway = page.getByRole("button", {
       name: "Publish recipe",

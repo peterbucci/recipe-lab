@@ -295,7 +295,7 @@ export async function publishDistinctOriginal(
   );
   await confirmPublicationRequirements(page);
   await page
-    .getByRole("button", { name: "Review and publish", exact: true })
+    .getByRole("button", { name: "Review & publish", exact: true })
     .click();
   const preflight = await preflightResponse;
   expect(preflight.status()).toBe(201);
@@ -322,7 +322,7 @@ export async function publishReviewedFork(
   );
   await confirmPublicationRequirements(page);
   await page
-    .getByRole("button", { name: "Review and publish version", exact: true })
+    .getByRole("button", { name: "Review & publish version", exact: true })
     .click();
   const preflight = await preflightResponse;
   expect(preflight.status()).toBe(201);

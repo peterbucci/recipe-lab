@@ -125,7 +125,7 @@ describe("MemberConnectionsWorkspace", () => {
     expect(within(list).getByText("@alice-cook")).toBeVisible();
     expect(within(list).getByText("Followed you 2 hours ago")).toBeVisible();
     expect(
-      within(list).getByRole("link", { name: "View Alice Cook’s profile" }),
+      within(list).getByRole("link", { name: "View profile for Alice Cook" }),
     ).toHaveAttribute("href", "/cooks/alice-cook");
     expect(screen.getByText("Showing 1 of 1 follower")).toBeVisible();
     expect(mocks.fetchMyFollowers).toHaveBeenCalledWith(
@@ -169,7 +169,7 @@ describe("MemberConnectionsWorkspace", () => {
     const list = await screen.findByRole("list", { name: "Cooks you follow" });
     expect(within(list).getByText("Profile unavailable")).toBeVisible();
     expect(
-      within(list).queryByRole("link", { name: "View Alice Cook’s profile" }),
+      within(list).queryByRole("link", { name: "View profile for Alice Cook" }),
     ).not.toBeInTheDocument();
   });
 

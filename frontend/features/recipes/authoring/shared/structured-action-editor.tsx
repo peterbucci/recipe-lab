@@ -232,6 +232,8 @@ export function StructuredActionEditor({
             action.actionType?.canonical_verb ?? "not selected"
           }`;
           const hasActionErrors = actionHasErrors(errors, action.key);
+          const title = detailTitle(action);
+          const summary = detailSummary(action, ingredientOccurrences);
           const statusId = `${actionId}-status`;
           const popoverId = `${actionId}-popover`;
           const isOpen = visibleActionKey === action.key;
@@ -253,11 +255,11 @@ export function StructuredActionEditor({
                   disabled={disabled}
                   aria-haspopup="dialog"
                   aria-describedby={hasActionErrors ? statusId : undefined}
-                  aria-label={`Edit cooking detail ${index + 1} for ${stepLabel}`}
+                  aria-label={`Edit cooking detail ${index + 1} for ${stepLabel}, ${title} ${summary}`}
                   data-invalid={hasActionErrors || undefined}
                 >
-                  <strong>{detailTitle(action)}</strong>
-                  <small>{detailSummary(action, ingredientOccurrences)}</small>
+                  <strong>{title}</strong>{" "}
+                  <small>{summary}</small>
                 </PopoverTrigger>
               <span id={statusId} className="visually-hidden">
                 {hasActionErrors ? "This cooking detail needs attention." : ""}

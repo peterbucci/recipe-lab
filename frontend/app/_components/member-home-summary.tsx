@@ -106,6 +106,9 @@ function ResourceMetric({
   state: DashboardState;
   total: (data: MemberDashboard) => number;
 }) {
+  const count = state.phase === "ready" ? total(state.data) : null;
+  const action = linkLabel ?? `View ${label.toLowerCase()}`;
+
   return (
     <div className="member-home-summary__metric">
       <dt>{label}</dt>
@@ -125,11 +128,11 @@ function ResourceMetric({
           </span>
         ) : (
           <Link
-            aria-label={linkLabel ?? `View ${label.toLowerCase()}`}
+            aria-label={`${action}, ${count}`}
             className="member-home-summary__metric-value"
             href={href}
           >
-            {total(state.data)}
+            {count}
           </Link>
         )}
       </dd>

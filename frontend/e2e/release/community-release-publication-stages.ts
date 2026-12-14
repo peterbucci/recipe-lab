@@ -243,7 +243,7 @@ export async function approveMissingIngredient(
   await curator.getByLabel("Account menu for Casey Curator").click();
   await curator.getByRole("link", { name: "Staff tools" }).click();
   await curator
-    .getByRole("link", { name: "Open ingredient catalog" })
+    .getByRole("link", { name: "Open catalog" })
     .click();
   await expect(
     curator.getByRole("heading", {
@@ -672,8 +672,7 @@ export async function publishChangedFork(
     .click();
   await bob
     .getByRole("button", {
-      name: "Edit cooking detail 1 for Step 1",
-      exact: true,
+      name: /^Edit cooking detail 1 for Step 1, /,
     })
     .click();
   const action = bob.getByRole("dialog", {
@@ -734,8 +733,7 @@ export async function publishChangedFork(
     .click();
   await bob
     .getByRole("button", {
-      name: "Edit cooking detail 1 for Step 1",
-      exact: true,
+      name: /^Edit cooking detail 1 for Step 1, /,
     })
     .click();
   const resumedAction = bob.getByRole("dialog", {

@@ -91,7 +91,7 @@ test.describe("ingredient curator acceptance", () => {
     await page.goto("/");
     await page.getByLabel("Account menu for Casey Curator").click();
     await page.getByRole("link", { name: "Staff tools" }).click();
-    await page.getByRole("link", { name: "Open ingredient catalog" }).click();
+    await page.getByRole("link", { name: "Open catalog" }).click();
     await expect(
       page.getByRole("heading", { name: "Ingredient requests", level: 1 }),
     ).toBeVisible();

@@ -680,8 +680,9 @@ test.describe("member ingredient-request acceptance", () => {
     for (const cookingInput of cookingInputsToDetach) {
       await page
         .getByRole("button", {
-          name: `Edit cooking detail ${cookingInput.detail} for Step ${cookingInput.step}`,
-          exact: true,
+          name: new RegExp(
+            `^Edit cooking detail ${cookingInput.detail} for Step ${cookingInput.step}, `,
+          ),
         })
         .click();
       const cookingDetail = page.getByRole("dialog", {

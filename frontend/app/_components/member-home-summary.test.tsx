@@ -137,7 +137,7 @@ describe("MemberHomeSummary", () => {
     expect(within(metric("Active drafts")).getByText("2")).toBeVisible();
     expect(within(metric("Saved recipes")).getByText("5")).toBeVisible();
     expect(
-      within(metric("Followers")).getByRole("link", { name: "View followers" }),
+      within(metric("Followers")).getByRole("link", { name: "View followers, 9" }),
     ).toHaveAttribute("href", "/account/connections?view=followers");
   });
 

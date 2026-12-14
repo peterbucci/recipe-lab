@@ -31,7 +31,7 @@ describe("RecipeDraftEditor", () => {
       }),
     ).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Review and publish" }),
+      screen.queryByRole("button", { name: "Review & publish" }),
     ).toBeNull();
 
     fireEvent.click(finish);
@@ -47,7 +47,7 @@ describe("RecipeDraftEditor", () => {
     );
     expect(document.body).toHaveStyle({ overflow: "hidden" });
     expect(
-      within(dialog).getByRole("button", { name: "Review and publish" }),
+      within(dialog).getByRole("button", { name: "Review & publish" }),
     ).toBeVisible();
     await waitFor(() =>
       expect(
@@ -189,7 +189,7 @@ describe("RecipeDraftEditor", () => {
         name: /right to share this recipe.*community rules/i,
       }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
 
     const validationHeading = await screen.findByRole("heading", {
       name: "Your draft needs attention",
@@ -275,7 +275,7 @@ describe("RecipeDraftEditor", () => {
         name: /right to share this recipe.*community rules/i,
       }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
 
     const heading = await screen.findByRole("heading", {
       name: "Your draft needs attention",
@@ -400,7 +400,7 @@ describe("RecipeDraftEditor", () => {
     expect(recipe?.querySelector(".recipe-detail__parent-context")).toBeNull();
     expect(screen.getByRole("button", { name: "Finish recipe" })).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "Review and publish" }),
+      screen.queryByRole("button", { name: "Review & publish" }),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: "Discard draft…" })).toBeNull();
     expect(recipe?.querySelector(".recipe-workspace__finish-panel")).toBeNull();
@@ -458,7 +458,7 @@ describe("RecipeDraftEditor", () => {
     fireEvent.click(addDetail);
 
     const detailSummary = screen.getByRole("button", {
-      name: "Edit cooking detail 1 for Step 1",
+      name: /^Edit cooking detail 1 for Step 1, /,
     });
     expect(detailSummary).toHaveAttribute("aria-expanded", "true");
     expect(detailSummary).toHaveTextContent("Choose cooking detail");
@@ -528,7 +528,7 @@ describe("RecipeDraftEditor", () => {
     });
     fireEvent.click(screen.getByRole("tab", { name: "Cooking breakdown" }));
     const detailSummary = screen.getByRole("button", {
-      name: "Edit cooking detail 1 for Step 1",
+      name: /^Edit cooking detail 1 for Step 1, /,
     });
     expect(detailSummary).toHaveTextContent("Stir");
     expect(detailSummary).toHaveTextContent("Tomato");
@@ -650,7 +650,7 @@ describe("RecipeDraftEditor", () => {
     );
     expect(
       within(dialog).getByRole("button", {
-        name: "Review and publish version",
+        name: "Review & publish version",
       }),
     ).toBeDisabled();
     expect(

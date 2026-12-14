@@ -36,7 +36,7 @@ describe("RecipeDraftPublication", () => {
 
     confirmPublication();
     fireEvent.click(
-      screen.getByRole("button", { name: "Review and publish changes" }),
+      screen.getByRole("button", { name: "Review & publish changes" }),
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -62,7 +62,7 @@ describe("RecipeDraftPublication", () => {
     renderPublication();
 
     confirmPublication();
-    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
     const retry = await screen.findByRole("button", {
       name: "Check similar recipes again",
     });
@@ -75,7 +75,7 @@ describe("RecipeDraftPublication", () => {
       screen.queryByRole("button", { name: /publish without/i }),
     ).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Review and publish" }),
+      screen.queryByRole("button", { name: "Review & publish" }),
     ).toBeNull();
     expect(screen.getByRole("button", { name: "Keep editing" })).toBeVisible();
     expect(
@@ -108,7 +108,7 @@ describe("RecipeDraftPublication", () => {
     renderPublication();
 
     confirmPublication();
-    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
     fireEvent.click(
       await screen.findByRole("checkbox", {
         name: /publish my recipe anyway/i,
@@ -149,7 +149,7 @@ describe("RecipeDraftPublication", () => {
     renderPublication({ onBusyChange });
 
     confirmPublication();
-    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
 
     const retry = await screen.findByRole("button", {
       name: "Check publication result",
@@ -162,7 +162,7 @@ describe("RecipeDraftPublication", () => {
     );
     expect(screen.queryByRole("button", { name: "Keep editing" })).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Review and publish" }),
+      screen.queryByRole("button", { name: "Review & publish" }),
     ).toBeNull();
     expect(onBusyChange).toHaveBeenLastCalledWith(true);
     fireEvent.click(retry);
@@ -191,7 +191,7 @@ describe("RecipeDraftPublication", () => {
     fireEvent.click(updateReason);
     confirmPublication();
     fireEvent.click(
-      screen.getByRole("button", { name: "Review and publish changes" }),
+      screen.getByRole("button", { name: "Review & publish changes" }),
     );
 
     const retry = await screen.findByRole("button", {
@@ -226,7 +226,7 @@ describe("RecipeDraftPublication", () => {
     renderPublication();
 
     confirmPublication();
-    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
     fireEvent.click(
       await screen.findByRole("checkbox", {
         name: /publish my recipe anyway/i,
@@ -267,7 +267,7 @@ describe("RecipeDraftPublication", () => {
     renderPublication();
 
     confirmPublication();
-    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Review & publish" }));
     fireEvent.click(
       await screen.findByRole("checkbox", {
         name: /publish my recipe anyway/i,
@@ -291,7 +291,7 @@ describe("RecipeDraftPublication", () => {
     ).toBeNull();
     expect(screen.queryByRole("button", { name: "Keep editing" })).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Review and publish" }),
+      screen.queryByRole("button", { name: "Review & publish" }),
     ).toBeNull();
     expect(
       screen.queryByRole("heading", {

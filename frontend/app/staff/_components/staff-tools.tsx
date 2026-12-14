@@ -94,7 +94,6 @@ function AuthorizedStaffTools({
                 <GuardedLink
                   className="button button--secondary staff-tools__tool-action"
                   href="/catalog/ingredient-requests"
-                  aria-label="Open ingredient catalog"
                 >
                   Open catalog
                 </GuardedLink>
@@ -137,7 +136,6 @@ function AuthorizedStaffTools({
                 <GuardedLink
                   className="button button--secondary staff-tools__tool-action"
                   href="/moderation/recipes"
-                  aria-label="Open recipe reports"
                 >
                   Open reports
                 </GuardedLink>
