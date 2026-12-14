@@ -1,10 +1,8 @@
-ARG PYTHON_IMAGE=python:3.13-alpine@sha256:7415fbc3c9e4979cc717d92377ab2bc7b2b4a2af1ac03cc52b5f3f88efedaf3a
+ARG PYTHON_IMAGE=python:3.13.18-alpine3.25@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.12.6@sha256:88bc6eb1ccd4b82efd0e1b530caffabddf50dc2bf612e66c14ea25b8ee8a4d3d
 
 FROM ${UV_IMAGE} AS uv
 FROM ${PYTHON_IMAGE} AS python-base
-# Fix util-linux CVEs until the official Python base includes patched libuuid.
-RUN apk add --no-cache libuuid=2.42.3-r1
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
