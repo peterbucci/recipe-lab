@@ -18,6 +18,9 @@ const reasons: Record<MemberRecommendationItem["reason_code"], string> = {
   similar_rated: "Uses an ingredient from a recipe you rated highly.",
   similar_adapted: "Uses an ingredient from a recipe you adapted.",
   similar_viewed: "Uses an ingredient from a recipe you viewed.",
+  similar_method: "Shares a cooking method with a recipe in your history.",
+  similar_category: "Shares a category with a recipe in your history.",
+  related_recipe: "Belongs to the same family as a recipe in your history.",
 };
 
 function RecipeReason({ code }: { code: MemberRecommendationItem["reason_code"] }) {

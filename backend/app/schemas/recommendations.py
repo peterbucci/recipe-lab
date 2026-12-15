@@ -4,21 +4,22 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from app.core.config import MemberRecommendationStrategy
 from app.schemas.recipes import RecipeCardSummary, RecipeSummary
-from app.services.recommendations import RecommendationReasonCode
+from app.services.content_scoring import ContentReasonCode
 
 MEMBER_RECOMMENDATION_LIMIT = 4
 
 
 class MemberRecommendationItem(BaseModel):
     recipe: RecipeCardSummary
-    reason_code: RecommendationReasonCode
+    reason_code: ContentReasonCode
 
 
 class MemberRecommendationsResponse(BaseModel):
     version: Literal[1]
     mode: Literal["for_you", "featured", "disabled"]
-    strategy: Literal["baseline-v1"]
+    strategy: MemberRecommendationStrategy
     items: list[MemberRecommendationItem] = Field(max_length=MEMBER_RECOMMENDATION_LIMIT)
     receipt: str | None = Field(max_length=2048)
 

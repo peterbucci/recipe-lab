@@ -58,6 +58,17 @@ function isRevision(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 }
 
+function isReason(
+  reason: unknown,
+  strategy: MemberRecommendationsResponse["strategy"],
+): reason is MemberRecommendationItem["reason_code"] {
+  return reason === "similar_saved" || reason === "similar_rated" ||
+    reason === "similar_adapted" || reason === "similar_viewed" ||
+    (strategy === "content-v2" && (
+      reason === "similar_method" || reason === "similar_category" || reason === "related_recipe"
+    ));
+}
+
 function parseResponse(
   value: unknown,
   parseCard: RecipeCardParser,
@@ -65,7 +76,7 @@ function parseResponse(
   if (
     !isRecord(value) ||
     value.version !== 1 ||
-    value.strategy !== "baseline-v1" ||
+    (value.strategy !== "baseline-v1" && value.strategy !== "content-v2") ||
     (value.mode !== "for_you" && value.mode !== "featured" && value.mode !== "disabled") ||
     !Array.isArray(value.items) ||
     value.items.length > LIMIT ||
@@ -80,14 +91,7 @@ function parseResponse(
   for (const item of value.items) {
     if (!isRecord(item)) return null;
     const reason = item.reason_code;
-    if (
-      reason !== "similar_saved" &&
-      reason !== "similar_rated" &&
-      reason !== "similar_adapted" &&
-      reason !== "similar_viewed"
-    ) {
-      return null;
-    }
+    if (!isReason(reason, value.strategy)) return null;
     const recipe = parseCard(item.recipe);
     if (
       !recipe?.is_current ||
@@ -100,7 +104,7 @@ function parseResponse(
     }
     items.push({ recipe, reason_code: reason });
   }
-  return { version: 1, strategy: "baseline-v1", mode: value.mode, items, receipt: value.receipt };
+  return { version: 1, strategy: value.strategy, mode: value.mode, items, receipt: value.receipt };
 }
 
 async function request(

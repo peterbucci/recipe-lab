@@ -1,6 +1,6 @@
 # Recommendations and Offline Evaluation
 
-Recipe Lab serves one deterministic ranker, `baseline-v1`. The offline evaluation package compares content-based, collaborative, and hybrid approaches against it. FastAPI never imports the offline package or trains a model.
+Recipe Lab defaults to `baseline-v1`. The local member experiment can also run `content-v2`. Both scorers live in the backend. FastAPI never imports the offline evaluation package or trains a model.
 
 ## Current product status
 
@@ -11,7 +11,7 @@ Recipe Lab serves one deterministic ranker, `baseline-v1`. The offline evaluatio
 | `GET /api/recommendations` | Research preview, disabled in the sandbox. Returns scores, components, weights, and explanation text. Only opted-in local members receive personalized rankings. All other callers use public aggregates. The frontend never calls this endpoint. |
 | `GET /api/my/recommendations?limit=4` | A signed-in member choosing **For you**. The browser uses the same-origin proxy and the API derives identity from the session. The limit is 1–4, default 4. |
 
-The member response carries `version: 1`, `strategy: "baseline-v1"`, `mode`, `items` and a nullable `receipt`. In `for_you` mode each item contains a `recipe` card with its exact version `id` and stable `recipe_id`, plus a `reason_code`. Both `featured` (no supported matches) and `disabled` return an empty list. The page keeps its existing Featured cards on empty results, timeout, or failure.
+The member response carries `version: 1`, the actual `strategy` (`baseline-v1` or `content-v2`), `mode`, `items` and a nullable `receipt`. In `for_you` mode each item contains a `recipe` card with its exact version `id` and stable `recipe_id`, plus a `reason_code`. Both `featured` (no supported matches) and `disabled` return an empty list. The page keeps its existing Featured cards on empty results, timeout, or failure.
 
 Both endpoints use `Cache-Control: private, no-store`. Only the active member's own history informs personal matches. The member response omits raw history and scoring inputs. Each nonempty **For you** result includes a signed receipt so the member can dismiss a recipe immediately. Neither ranking nor dismissal creates a display record.
 
@@ -37,6 +37,16 @@ Use [direct local services](development.md#running-services-directly) with an is
 6. Close settings and select **Undo**. Check that the card returns and the dismissal disappears from **Hidden recipes** and the next download. Follow the title to the exact version. A subsequent revision must never silently replace that target, and a withdrawn version must stay unavailable.
 7. Delay a response, then sign out or switch to a new Bob account. Alice's results must never appear for Bob. Verify that expiry, missing evidence and a failed request leave normal discovery usable. Check keyboard focus and status announcements as well as the phone layout.
 
+### Comparing the local rankers
+
+Run the walkthrough once with the default baseline. For a reviewed local experiment, set `MEMBER_RECOMMENDATION_STRATEGY=content-v2` on the API, restart it and reload Home. Verify the strategy on the member response. The research preview stays on the baseline. No member choice changes when switching strategies.
+
+The new ranker uses categories, cooking methods, compatible amounts per serving and actual recipe relationships alongside ingredients and title. It keeps low ratings in the profile and uses only net positive evidence to find candidates. It takes one suggestion per family first, then a second only if space remains. A third never fills a gap. A rating of an earlier edition stays attached to that edition.
+
+Every suggestion needs a positive score and a personal explanation. In addition to supported ingredient matches, the card can explain a shared method (`similar_method`), category (`similar_category`) or recipe family (`related_recipe`). A title match alone cannot justify a suggestion. If scoring encounters invalid input or arithmetic errors, the API tries the baseline and identifies it in the response. An empty or short valid list stays that way. Home retains Featured when there are no matches.
+
+The [fictional holdout](../ml/docs/evaluation.md#content-study) exposed a tradeoff. The family limit improved variety, but after requiring explanations the new ranker left 23 of 52 slots empty compared with 8 for the baseline. Keep the baseline as the default pending separate review.
+
 ### Choices and enrollment
 
 All three choices default to off. Existing members keep their previous personalization and contribution choices. The migration leaves display tracking off for everyone. Changing choices leaves saves, ratings, views and adaptations intact.
@@ -55,7 +65,7 @@ For a reproducible comparison, start with fresh synthetic accounts in a disposab
 
 Home applies the same rule to both shelves. A card qualifies after at least half its area is visible continuously for one second in a visible, focused tab. Keyboard focus on an on-screen card control also qualifies for the same duration. The settings dialog pauses observation. The browser retries a transient failure once after another qualifying interval. These are **estimated exposures**. A returned list, a short scroll past a card and a background tab supply no evidence of attention.
 
-The API signs an ordered set of exact versions for 15 minutes. Its signature binds the member, receipt ID, policy `local-v1`, strategy, artifact version, issue time and display permission. The deterministic Featured list and baseline use their own version names (`featured-v1` and `baseline-v1`) as artifact IDs. The API issues Featured receipts only when tracking is active. Home checks the actual Featured order against the signed list before sending any acknowledgements.
+The API signs an ordered set of exact versions for 15 minutes. Its signature binds the member, receipt ID, policy `local-v1`, strategy, artifact version, issue time and display permission. Each strategy uses its version name (`featured-v1`, `baseline-v1` or `content-v2`) as its artifact ID. The API issues Featured receipts only when tracking is active. Home checks the actual Featured order against the signed list before sending any acknowledgements.
 
 The browser keeps receipts in memory. Changing any member choice invalidates earlier receipts. A **For you** receipt issued while collection is off can authorize a dismissal but cannot authorize a display when collection resumes.
 
@@ -82,6 +92,8 @@ Export and reporting exclude expired displays immediately. Restoring a recipe cl
 
 ### Decision and rollback
 
+To revert just the ranker, restart the API with `MEMBER_RECOMMENDATION_STRATEGY=baseline-v1`. This stops acceptance of content receipts and preserves existing choices and display attribution. Migration `20261214_0039` allows content display records. Downgrading to `0038` is blocked while any remain. Allow normal retention and purge to remove those records before a schema downgrade.
+
 Success here means reproducing the match, exact link, account isolation and fallback above. Measure p95 API latency, SQL queries, rows and history size on seeded profiles including a large history. The starting p95 budget is **300 ms** and the client timeout is **1,500 ms**. Confirm both before a pilot.
 
 Stop on any account leak, unsupported reason, stale or hidden card, browsing regression or sustained budget overrun. Set `RECOMMENDATION_COLLECTION_ENABLED=0` on the API and restart to reject new display acknowledgements while preserving personal suggestions, dismissals and saved choices. Members can still revoke tracking consent. Set `MEMBER_RECOMMENDATIONS_ENABLED=0` and restart the API to return `disabled` on the next member request. Clear the flag on Next.js and restart it to hide the switch on page load. Neither switch requires a schema change.
@@ -105,7 +117,7 @@ The current experiments can work with signals such as:
 - adaptations/forks; and
 - the history available before a fixed evaluation cutoff.
 
-Snapshot v4 includes category and cooking action type IDs for future experiments. The existing rankers still ignore these fields, instruction prose, dietary suitability and substitution relationships.
+Snapshot v4 supplies category and cooking action type IDs and optional serving counts to `content-v2`. The ranker makes no inferences from instruction prose, dietary suitability or substitution relationships.
 
 ## Online baseline: `baseline-v1`
 
@@ -203,6 +215,7 @@ Built-in models include:
 | ------------------ | -------------------------------------------------------------------------- |
 | `baseline-v1`      | Reference implementation shared with both online endpoints                |
 | `content-v1`       | Content-based ranking from recipe structure and signed member history      |
+| `content-v2`       | [Local content scorer](../ml/docs/models.md#content-v2) evaluated separately with `content-study` |
 | `collaborative-v1` | User-neighborhood ranking from interaction patterns                        |
 | `hybrid-v1`        | Deterministic rank fusion of baseline, content, and collaborative rankings |
 

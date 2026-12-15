@@ -35,7 +35,7 @@ _PERSONALIZED_LANE_DIVISOR = 2
 _ZERO = Decimal(0)
 # Only canonical catalog entries affect the explanation filter. The baseline
 # similarity calculation still compares every ingredient by ID.
-_STAPLE_NAMES = frozenset(
+STAPLE_NAMES = frozenset(
     {
         "water",
         "salt",
@@ -485,6 +485,22 @@ def _load_shortlist(
     return tuple(shortlist), normalization
 
 
+def load_recommendation_shortlist(
+    session: Session,
+    user_id: UUID | None,
+    positive_source_ids: tuple[UUID, ...],
+    history_size: int,
+) -> tuple[tuple[UUID, ...], BaselineNormalization]:
+    """Share eligibility and the total version budget across both strategies."""
+
+    return _load_shortlist(
+        session,
+        user_id=user_id,
+        source_recipe_version_ids=positive_source_ids,
+        capacity=MAX_RECOMMENDATION_CANDIDATES - history_size,
+    )
+
+
 def _load_candidate_details(
     session: Session,
     recipe_version_ids: tuple[UUID, ...],
@@ -529,9 +545,29 @@ def _load_candidate_details(
     rows = tuple(session.execute(statement))
     if not rows:
         return ()
+    measures = load_recommendation_measures(session, tuple(row[0].id for row in rows))
+    return tuple(
+        RecommendationCandidateData(
+            recipe=recipe,
+            ingredient_measures=tuple(measures[recipe.id]),
+            rating_sum=int(rating_sum),
+            rating_count=int(rating_count),
+            save_count=int(save_count),
+            fork_count=int(fork_count),
+            view_count=int(view_count),
+        )
+        for recipe, rating_sum, rating_count, save_count, fork_count, view_count in rows
+    )
+
+
+def load_recommendation_measures(
+    session: Session, recipe_version_ids: tuple[UUID, ...]
+) -> dict[UUID, list[RecommendationIngredientMeasure]]:
     # Preserve every structured occurrence in display order without building
     # ORM ingredient objects or loading card relationships for the whole shortlist.
-    measures: dict[UUID, list[RecommendationIngredientMeasure]] = {row[0].id: [] for row in rows}
+    measures: dict[UUID, list[RecommendationIngredientMeasure]] = {
+        version_id: [] for version_id in recipe_version_ids
+    }
     occurrences = (
         select(
             RecipeIngredient.recipe_version_id,
@@ -548,18 +584,7 @@ def _load_candidate_details(
     )
     for version_id, *values in session.execute(occurrences):
         measures[version_id].append(recommendation_ingredient_measure(_MeasureRow(*values)))
-    return tuple(
-        RecommendationCandidateData(
-            recipe=recipe,
-            ingredient_measures=tuple(measures[recipe.id]),
-            rating_sum=int(rating_sum),
-            rating_count=int(rating_count),
-            save_count=int(save_count),
-            fork_count=int(fork_count),
-            view_count=int(view_count),
-        )
-        for recipe, rating_sum, rating_count, save_count, fork_count, view_count in rows
-    )
+    return measures
 
 
 def _load_historical_sources(
@@ -575,7 +600,7 @@ def _load_historical_sources(
         select(
             RecipeVersion.id,
             func.array_agg(ids).filter(ids.is_not(None)),
-            func.array_agg(ids).filter(IngredientCatalogName.normalized_name.in_(_STAPLE_NAMES)),
+            func.array_agg(ids).filter(IngredientCatalogName.normalized_name.in_(STAPLE_NAMES)),
         )
         .outerjoin(RecipeIngredient, RecipeIngredient.recipe_version_id == RecipeVersion.id)
         .outerjoin(IngredientCatalogName, IngredientCatalogName.canonical_ingredient_id == ids)
@@ -652,12 +677,11 @@ def load_recommendation_data(
         else _ProfileData()
     )
     source_recipe_version_ids = _positive_source_ids(profile, source_capacity)
-    candidate_capacity = MAX_RECOMMENDATION_CANDIDATES - len(source_recipe_version_ids)
-    shortlist_ids, normalization = _load_shortlist(
+    shortlist_ids, normalization = load_recommendation_shortlist(
         session,
-        user_id=user_id,
-        source_recipe_version_ids=source_recipe_version_ids,
-        capacity=candidate_capacity,
+        user_id,
+        positive_source_ids=source_recipe_version_ids,
+        history_size=len(source_recipe_version_ids),
     )
     current_candidates = _load_candidate_details(session, shortlist_ids)
     historical_sources, staples = _load_historical_sources(session, source_recipe_version_ids)

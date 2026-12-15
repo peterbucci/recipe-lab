@@ -6,12 +6,14 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import Engine, event, select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import recommendation_experiment as cli
-from app.core.config import Settings
+from app.core.config import MemberRecommendationStrategy, Settings
 from app.models import PreferenceEvent, RecommendationExposure, RecommendationSettings, User
 from app.repositories.recommendation_pilot import experiment_report, purge_expired_exposures
 from app.seeds.identifiers import seed_uuid
@@ -109,6 +111,72 @@ def test_report_counts_each_position_once_per_action_for_latest_strategy(
         "baseline-v1": dict(ZERO, displays=1, views=1),
         "featured-v1": dict(ZERO, displays=1, saves=1, high_ratings=1, forks=1),
     }
+
+
+def test_content_strategy_attribution_survives_rollback_without_crediting_the_baseline(
+    pilot: Session, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = Settings(
+        app_environment="local",
+        member_recommendations_enabled=True,
+        recommendation_collection_enabled=True,
+        member_recommendation_strategy="content-v2",
+    )
+    monkeypatch.setattr(cli, "get_settings", lambda: settings)
+    assert cli.main(["report"]) == 0
+    assert json.loads(capsys.readouterr().out)["content-v2"] == ZERO
+    pilot.add_all(
+        [
+            _display(NOW - timedelta(minutes=3)),
+            _display(NOW - timedelta(minutes=2), "content-v2"),
+            _action("view", NOW - timedelta(minutes=2)),
+            _display(NOW - timedelta(minutes=1), "featured-v1"),
+            _action("save", NOW, saved_value=True),
+        ]
+    )
+    pilot.flush()
+    settings.member_recommendation_strategy = "baseline-v1"
+    assert cli.main(["report"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "baseline-v1": dict(ZERO, displays=1),
+        "content-v2": dict(ZERO, displays=1, views=1),
+        "featured-v1": dict(ZERO, displays=1, saves=1),
+    }
+
+
+def test_content_migration_preserves_existing_rows_and_refuses_lossy_downgrade(
+    pilot: Session, alembic_config: Config
+) -> None:
+    # DDL stays inside this fixture's outer rollback transaction.
+    alembic_config.attributes["connection"] = pilot.connection()
+    original = _display(NOW)
+    pilot.add(original)
+    pilot.flush()
+    command.downgrade(alembic_config, "20261214_0038")
+    with pytest.raises(IntegrityError), pilot.begin_nested():
+        pilot.add(_display(NOW, "content-v2"))
+        pilot.flush()
+
+    command.upgrade(alembic_config, "20261214_0039")
+    mislabeled = _display(NOW, "content-v2")
+    mislabeled.artifact_version = "baseline-v1"
+    with pytest.raises(IntegrityError), pilot.begin_nested():
+        pilot.add(mislabeled)
+        pilot.flush()
+    content = _display(NOW, "content-v2")
+    pilot.add(content)
+    pilot.flush()
+    with pytest.raises(RuntimeError, match="content-v2 displays are retained"):
+        command.downgrade(alembic_config, "20261214_0038")
+    assert dict(
+        pilot.execute(
+            select(RecommendationExposure.id, RecommendationExposure.strategy).where(
+                RecommendationExposure.user_id == ALICE
+            )
+        )
+        .tuples()
+        .all()
+    ) == {original.id: "baseline-v1", content.id: "content-v2"}
 
 
 def test_attribution_is_half_open_exact_and_never_looks_into_the_future(pilot: Session) -> None:
@@ -235,7 +303,9 @@ def test_purge_commits_batches_and_still_runs_after_shutdown(
 def test_report_error_does_not_print_private_data(
     pilot: Session, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def fail(session: Session, now: datetime) -> None:
+    def fail(
+        session: Session, now: datetime, *, active_strategy: MemberRecommendationStrategy
+    ) -> None:
         raise SQLAlchemyError(str(ALICE))
 
     monkeypatch.setattr(cli, "experiment_report", fail)

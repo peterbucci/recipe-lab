@@ -1109,6 +1109,7 @@ export type components = {
             /** Reason */
             readonly reason: string;
         };
+        readonly ContentReasonCode: components["schemas"]["RecommendationReasonCode"] | ("similar_method" | "similar_category" | "related_recipe");
         /** CookFollowStateResponse */
         readonly CookFollowStateResponse: {
             /**
@@ -1839,7 +1840,7 @@ export type components = {
         };
         /** MemberRecommendationItem */
         readonly MemberRecommendationItem: {
-            readonly reason_code: components["schemas"]["RecommendationReasonCode"];
+            readonly reason_code: components["schemas"]["ContentReasonCode"];
             readonly recipe: components["schemas"]["RecipeCardSummary"];
         };
         /** MemberRecommendationsResponse */
@@ -1853,17 +1854,15 @@ export type components = {
             readonly mode: "for_you" | "featured" | "disabled";
             /** Receipt */
             readonly receipt: string | null;
-            /**
-             * Strategy
-             * @constant
-             */
-            readonly strategy: "baseline-v1";
+            readonly strategy: components["schemas"]["MemberRecommendationStrategy"];
             /**
              * Version
              * @constant
              */
             readonly version: 1;
         };
+        /** @enum {string} */
+        readonly MemberRecommendationStrategy: "baseline-v1" | "content-v2";
         /** MemberSessionResponse */
         readonly MemberSessionResponse: {
             readonly capabilities?: components["schemas"]["AccountCapabilitiesResponse"];

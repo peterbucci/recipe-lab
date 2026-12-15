@@ -39,7 +39,7 @@ def _latest_state_events(
     return latest
 
 
-def _recommendation_measure(
+def recommendation_measure(
     measure: SnapshotIngredientMeasure,
 ) -> RecommendationIngredientMeasure:
     return RecommendationIngredientMeasure(
@@ -173,7 +173,7 @@ class BaselineV1Model:
                 title=recipe.title,
                 version_number=recipe.version_number,
                 ingredient_measures=tuple(
-                    _recommendation_measure(measure) for measure in recipe.ingredient_measures
+                    recommendation_measure(measure) for measure in recipe.ingredient_measures
                 ),
                 rating_sum=sum(ratings_by_recipe.get(recipe.id, ())),
                 rating_count=len(ratings_by_recipe.get(recipe.id, ())),

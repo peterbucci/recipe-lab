@@ -10,6 +10,7 @@ from pathlib import Path
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from .content_study import content_study
 from .dataset import SnapshotValidationError, load_snapshot, snapshot_to_json
 from .duplicate_benchmark_codec import load_duplicate_benchmark
 from .duplicate_dataset import DuplicateBenchmarkError
@@ -124,6 +125,14 @@ def _parser() -> argparse.ArgumentParser:
     source.add_argument("--fixture", choices=("catalog", "stress"))
     source.add_argument("--snapshot", type=Path)
     replay.add_argument("--output", type=Path, help="write the report here instead of stdout")
+
+    study = subparsers.add_parser(
+        "content-study", help="compare content-v2 with the frozen comparators on fictional cooks"
+    )
+    study.add_argument(
+        "--validation-only", action="store_true", help="leave the final holdout unopened"
+    )
+    study.add_argument("--output", type=Path, help="write the report here instead of stdout")
 
     simulate = subparsers.add_parser(
         "simulate",
@@ -280,6 +289,23 @@ def _snapshot_command(arguments: argparse.Namespace) -> int:
         return 1
     except OSError:
         print("error: could not write the snapshot output", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _content_study_command(arguments: argparse.Namespace) -> int:
+    try:
+        report = content_study(validation_only=arguments.validation_only)
+        content = serialize_report_document(report)
+        if arguments.output is None:
+            _write_stdout(content)
+        else:
+            _atomic_write(arguments.output, content)
+    except ValueError as error:
+        print(f"error: content study failed: {error}", file=sys.stderr)
+        return 2
+    except OSError:
+        print("error: could not write content study results", file=sys.stderr)
         return 1
     return 0
 
@@ -494,6 +520,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _snapshot_command(arguments)
     if arguments.command == "replay":
         return _replay_command(arguments)
+    if arguments.command == "content-study":
+        return _content_study_command(arguments)
     if arguments.command == "simulate":
         return _simulate_command(arguments)
     if arguments.command == "readiness":

@@ -27,6 +27,7 @@ from app.schemas.recommendations import (
     RecommendationScoreBreakdown,
     RecommendationWeightsResponse,
 )
+from app.services.member_recommendations import member_shelf
 from app.services.recipe_responses import recipe_card_response, recipe_summary_response
 from app.services.recommendation_pilot import issue_receipt, personal_settings
 from app.services.recommendations import (
@@ -171,7 +172,9 @@ def my_recommendations(
             version=1, mode="disabled", strategy=BASELINE_STRATEGY, items=[], receipt=None
         )
 
-    result = recommend_recipe_versions(session, actor_id, limit, personal_only=True)
+    result = member_shelf(
+        session, actor_id, limit, settings.research.member_recommendation_strategy
+    )
     versions = [item.recipe for item in result.items]
     ids = [version.id for version in versions]
     engagement = get_recipe_card_engagement_aggregates(session, ids)
@@ -189,16 +192,16 @@ def my_recommendations(
             reason_code=item.reason_code,
         )
         for item in result.items
-        if item.recipe.id in eligible and item.reason_code is not None
+        if item.recipe.id in eligible
     ]
     receipt = issue_receipt(
-        member, settings.research, BASELINE_STRATEGY, tuple(item.recipe.id for item in items)
+        member, settings.research, result.strategy, tuple(item.recipe.id for item in items)
     )
     session.commit()
     return MemberRecommendationsResponse(
         version=1,
         receipt=receipt,
         mode="for_you" if items else "featured",
-        strategy=BASELINE_STRATEGY,
+        strategy=result.strategy,
         items=items,
     )

@@ -22,6 +22,7 @@ Model formulas are documented in [Models and deterministic scorers](models.md).
 | --- | --- | --- |
 | `snapshot` | Isolated synthetic PostgreSQL database | Snapshot v4 with separate eligibility and feature rows |
 | `replay` | Fixed fictional catalog, stress fixture or v4 snapshot | Full and bounded rankings at K=1 and K=4, plus shortlist recall |
+| `content-study` | Three fixed fictional v4 cohorts | Validation comparisons and a later holdout with family diversity and explanation coverage |
 | `simulate` | Event-free catalog snapshot | Deterministic synthetic preference cohort |
 | `readiness` | Recommendation snapshot | Aggregate collaborative-support gate |
 | `run` | Recommendation snapshot | Fixed-cutoff ranking comparison |
@@ -72,7 +73,10 @@ stable recipe, direct base, relation, optional declared change reason,
 structural fingerprint versions and digests, and ordered ingredient
 occurrences with typed measures, decimal bounds, unit and package IDs.
 V4 adds family identity (`lineage_id`) and sets of governed recipe category
-and cooking action type IDs (`category_ids` and `action_type_ids`). Existing
+and cooking action type IDs (`category_ids` and `action_type_ids`). An optional
+positive decimal `servings` value supports per-serving comparisons. Unknown
+yields are omitted. A v4 rating with a null value clears that edition's
+rating while keeping the interaction in the history exclusions. Existing
 v1 rankers keep their original features. The exporter omits instruction
 prose, action graphs, ingredient display text and fingerprint payloads.
 
@@ -136,6 +140,87 @@ or a rating below four cannot create a positive label.
 Repeated signals collapse to one profile/version label. Labels unavailable at
 the cutoff or already used in training are filtered and counted instead of
 silently becoming misses. Unobserved versions are not asserted to be negative.
+
+## Content study
+
+From `ml/`, run `python -m recipe_lab_evaluation content-study --validation-only`
+to reproduce selection without reading the final cohort. Omit the flag to
+verify the frozen [content policy](models.md#content-v2) and evaluate the
+holdout. Each report records the protocol, snapshot hashes, parameters and
+aggregate results. The regular `run` comparison and `content-v1` stay frozen.
+
+Each fictional v4 cohort has 13 different cooks and 15 held-out positives.
+The cohorts reuse a small catalog. Current eligibility and exclusions precede
+ranking. All candidates fit within the retrieval budget. Frequencies come
+only from eligible candidates available to that cook before the cutoff.
+There are no real-member exports or observations in this study.
+
+### Validation
+
+The first control removes edition-number proximity and weights ingredients
+and title 2 to 1. It uses the new scorer's signed profile and deterministic
+tie breaks, so its difference from v1 includes more than a weight change.
+Each following control changes one setting from that starting point.
+Higher NDCG@4 rewards placing held-out positives earlier among four slots.
+
+| Comparison | March 1, 2026 | May 1, 2026 |
+| --- | ---: | ---: |
+| Baseline | 0.568252 | 0.384648 |
+| Frozen content v1 | 0.589832 | 0.489017 |
+| Ingredients and title | 0.428341 | 0.432623 |
+| Inverse frequency | 0.466972 | 0.394093 |
+| Categories | 0.428341 | 0.432623 |
+| Cooking actions | 0.389879 | 0.432623 |
+| Per-serving quantities | 0.379808 | 0.432623 |
+| Relationships | 0.505264 | 0.432623 |
+| Neutral unsaves | 0.505264 | 0.465752 |
+| Omitted views | 0.418269 | 0.433148 |
+| Family limit | 0.428341 | 0.328005 |
+| Selected structured combination | 0.524209 | 0.471610 |
+
+All eight structured variants use categories, actions, quantities, relationships
+and the family limit. Select by equally weighted mean validation NDCG@4.
+Break ties in enumeration order with ordinary before inverse frequency,
+neutral before −3 for unsaves and omitted before +1 for views. Inverse
+frequency, neutral unsaves and omitted views won among those variants at
+0.497910. Frozen v1 beat that combination on both cutoffs. Lock these
+settings before reading the July cohort. A mismatch stops the command.
+
+### July 1, 2026 holdout
+
+The first four rows measure ranking without requiring explanations. The last
+two are diagnostics using each serving scorer's personal explanation rule.
+No settings were selected using these results.
+
+| Ranking | NDCG@4 | Recall@4 | Mean families | Empty slots out of 52 |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 0.489860 | 0.576923 | 3.307692 | 0 |
+| Frozen content v1 | 0.444164 | 0.615385 | 2.846154 | 0 |
+| Content v2 without family limit | 0.577766 | 0.653846 | 2.384615 | 0 |
+| Content v2 | 0.543896 | 0.615385 | 3.615385 | 2 |
+| Baseline with explanations | 0.533654 | 0.576923 | 2.538462 | 8 |
+| Content v2 with explanations | 0.423077 | 0.461538 | 2.153846 | 23 |
+
+The family limit traded relevance and two positions for variety. Across
+cooks, v2 beat v1 on NDCG@4 four times, tied four times and lost five times.
+History counts distinct editions at either end of an interaction. Family
+and revision slices restrict the positive labels while preserving all
+competing candidates. They can overlap the history groups.
+
+| Slice | Cooks | Baseline NDCG@4 | Content v1 | Content v2 |
+| --- | ---: | ---: | ---: | ---: |
+| Cold, no history | 2 | 0.000000 | 0.000000 | 0.500000 |
+| Sparse, 1–2 editions | 5 | 0.664871 | 0.726186 | 0.500000 |
+| Established, 3+ editions | 6 | 0.507304 | 0.357201 | 0.595107 |
+| Novel family | 10 | 0.367475 | 0.377413 | 0.507064 |
+| Related family | 3 | 0.897809 | 0.666667 | 0.666667 |
+| Revision | 1 | 1.000000 | 1.000000 | 1.000000 |
+
+Cold v2 scores depend on title tie breaks. Neither scorer can explain a
+personal match for those cooks. The fictional catalog has no staple dictionary.
+The sparse-history loss, limited explanation coverage and very small
+scripted groups rule out a claim of member benefit. Keep the baseline as
+the default. Activation requires a separate review.
 
 ## Bounded retrieval replay
 

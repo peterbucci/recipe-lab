@@ -40,13 +40,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "purge":
             print(json.dumps({"purged": _purge(utc_now())}))
-        elif get_settings().research.recommendation_collection_enabled:
-            with SessionLocal() as session:
-                report = experiment_report(session, utc_now())
-            print(json.dumps(report, sort_keys=True))
-        else:
+            return 0
+        settings = get_settings().research
+        if not settings.recommendation_collection_enabled:
             print("Reporting requires local recommendation collection.", file=sys.stderr)
             return 1
+        with SessionLocal() as session:
+            report = experiment_report(
+                session, utc_now(), active_strategy=settings.member_recommendation_strategy
+            )
+        print(json.dumps(report, sort_keys=True))
     except SQLAlchemyError:
         # Never emit database details or bound parameters from private records.
         print("Recommendation experiment command failed.", file=sys.stderr)

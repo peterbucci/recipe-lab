@@ -115,10 +115,27 @@ describe("member recommendation reads", () => {
     })));
   });
 
+  it("keeps the strategy, receipt and ordered evidence when content-v2 serves a shelf", async () => {
+    const items = ["similar_method", "similar_category", "related_recipe", "similar_saved"]
+      .map((reason_code, recipe) => ({ recipe, reason_code }));
+    const result = { ...MATCH, strategy: "content-v2", receipt: "signed-v2", items };
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(Response.json(result)));
+    const data = await fetchMyRecommendations(parseCard, new AbortController().signal);
+    expect(data).toEqual({
+      ...result,
+      items: items.map(({ recipe, reason_code }) => ({ recipe: parseCard(recipe), reason_code })),
+    });
+  });
+
   it.each([
     { version: 2 },
     { mode: "unknown" },
     { strategy: "learned" },
+    { items: [{ ...ITEM, reason_code: "similar_method" }] },
+    { items: [{ ...ITEM, reason_code: "similar_category" }] },
+    { items: [{ ...ITEM, reason_code: "related_recipe" }] },
+    { strategy: "content-v2", items: [{ ...ITEM, reason_code: "other_cooks_liked" }] },
+    { strategy: "content-v2", items: [ITEM, { ...ITEM, recipe: "newer" }] },
     { mode: "disabled" },
     { mode: "featured" },
     { receipt: undefined },

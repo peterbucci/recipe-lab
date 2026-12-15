@@ -918,6 +918,7 @@ def test_export_reads_occurrence_preserving_structured_measures_from_migrated_po
                 future_adaptation_id,
             }
             assert exported_recipe.recipe_id == stable_recipe_id
+            assert exported_recipe.servings == Decimal("2")
             assert exported_recipe.lineage_id == lineage_id
             assert exported_recipe.category_ids == (category_id,)
             assert exported_recipe.action_type_ids == (action_type_id,)
