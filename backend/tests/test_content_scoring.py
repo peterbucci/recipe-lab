@@ -49,6 +49,14 @@ def test_ingredient_title_ratio_and_evidence_are_independent_of_identifier_proxi
     ]
 
 
+def test_title_overlap_counts_distinct_new_words_in_the_union() -> None:
+    history = (ContentSignal(_dish(1, "Ginger ginger rice"), saved=True),)
+    candidates = (_dish(2, "GINGER-lime lime"), _dish(3, "Coconut soup"))
+    picks = score_content(candidates, history, 2, policy=PLAIN)
+    assert [pick.score for pick in picks] == [Decimal("0.333333"), Decimal(0)]
+    assert all(pick.reason_code is None for pick in picks)
+
+
 def test_inverse_frequency_counts_each_unseen_eligible_recipe_once() -> None:
     source = _dish(1, "Bowl", RICE, BEANS)
     saved = ContentSignal(source, saved=True)

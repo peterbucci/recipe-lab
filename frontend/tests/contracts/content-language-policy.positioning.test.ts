@@ -44,7 +44,7 @@ describe("public product language policy", () => {
       expect(source).not.toMatch(unsupportedClaims);
   });
 
-  it("separates the local baseline shelf from public release and offline models", () => {
+  it("separates the local rankers from public release and offline models", () => {
     const readme = read("README.md");
     const guidance = read("docs/recommendations.md");
     expect(readme).toContain("local experiment with synthetic accounts");
@@ -52,7 +52,9 @@ describe("public product language policy", () => {
     expect(guidance).toContain("**Featured** is the default");
     expect(guidance).toContain("only in a local experiment with synthetic accounts");
     expect(guidance).toContain("off by default and unavailable in the public sandbox and production");
-    expect(guidance).toContain("one deterministic ranker, `baseline-v1`");
+    expect(guidance).toContain("defaults to `baseline-v1`");
+    expect(guidance).toContain("local member experiment can also run `content-v2`");
+    expect(guidance).toContain("The research preview stays on the baseline");
     expect(guidance).toContain("FastAPI never imports the offline package or trains a model");
   });
 

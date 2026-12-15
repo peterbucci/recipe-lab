@@ -135,21 +135,28 @@ class _Features:
     recipe: ContentRecipe
     ingredients: frozenset[int]
     ingredient_weight: float
-    title: frozenset[str]
+    title_mask: int
+    title_size: int
     amounts: dict[_MeasureKey, _Bounds]
 
     @classmethod
     def prepare(
-        cls, recipe: ContentRecipe, policy: ContentPolicy, weights: dict[int, float]
+        cls,
+        recipe: ContentRecipe,
+        policy: ContentPolicy,
+        weights: dict[int, float],
+        title_bits: dict[str, int],
     ) -> "_Features":
         # Keep computation local to a request. Cache each side's contribution
         # to the weighted union once, even when many pairs are disjoint.
         ingredients = frozenset(item.ingredient_id.int for item in recipe.ingredient_measures)
+        tokens = set(_TITLE_TOKEN.findall(recipe.title.casefold()))
         return cls(
             recipe,
             ingredients,
             fsum(weights.get(i, 1.0) for i in ingredients) if weights else len(ingredients),
-            frozenset(_TITLE_TOKEN.findall(recipe.title.casefold())),
+            sum(title_bits.get(token, 0) for token in tokens),
+            len(tokens),
             _amounts(recipe) if policy.quantities else {},
         )
 
@@ -173,9 +180,7 @@ def _quantity_match(left: _Features, right: _Features) -> float | None:
     return fsum(values) / len(values) if values else None
 
 
-def _relationship(left: ContentRecipe, right: ContentRecipe) -> float:
-    if left.lineage_id != right.lineage_id:
-        return 0.0
+def _family_similarity(left: ContentRecipe, right: ContentRecipe) -> float:
     if (
         left.recipe_id == right.recipe_id
         or left.base_recipe_version_id == right.recipe_version_id
@@ -206,7 +211,13 @@ def _match(
             if len(shared) == len(left.ingredients) == len(right.ingredients):
                 total = 2.0
             else:
-                overlap = fsum(weights[i] for i in shared) if weights else len(shared)
+                overlap: float = len(shared)
+                if weights:
+                    overlap = (
+                        weights[next(iter(shared))]
+                        if len(shared) == 1
+                        else fsum(weights[i] for i in shared)
+                    )
                 total = 2 * overlap / (left.ingredient_weight + right.ingredient_weight - overlap)
             if not shared.issubset(staples):
                 evidence, reason = total, ingredient_reason
@@ -215,8 +226,9 @@ def _match(
                 if amount is not None:
                     total += amount
                     denominator += 1
-    if left.title and right.title:
-        total += _jaccard(left.title, right.title)
+    if left.title_size and right.title_size:
+        common = (left.title_mask & right.title_mask).bit_count()
+        total += common / (left.title_size + right.title_size - common)
         denominator += 1
     if policy.actions and a.action_type_ids and b.action_type_ids:
         method = _jaccard(a.action_type_ids, b.action_type_ids)
@@ -231,11 +243,12 @@ def _match(
         if category > evidence:
             evidence, reason = category, "similar_category"
     if policy.relationships:
-        relation = _relationship(a, b)
-        total += relation
         denominator += 1
-        if relation > evidence:
-            reason = "related_recipe"
+        if a.lineage_id.int == b.lineage_id.int:
+            relation = _family_similarity(a, b)
+            total += relation
+            if relation > evidence:
+                reason = "related_recipe"
     return (total / denominator if denominator else 0.0), reason
 
 
@@ -292,15 +305,27 @@ def score_content(
         )
         weights = {i: 1 / count for i, count in counts.items()}
     staples = frozenset(i.int for i in staple_ingredient_ids)
+    # Only history words can intersect a candidate title. Encode those once
+    # for cheap pairwise intersections, but count all words in the union.
+    tokens = {
+        token
+        for signal in history
+        for token in _TITLE_TOKEN.findall(signal.recipe.title.casefold())
+    }
+    title_bits = {token: 1 << index for index, token in enumerate(tokens)}
     sources = tuple(
-        (_Features.prepare(signal.recipe, policy, weights), strength, _ingredient_reason(signal))
+        (
+            _Features.prepare(signal.recipe, policy, weights, title_bits),
+            strength,
+            _ingredient_reason(signal),
+        )
         for signal in sorted(history, key=lambda item: item.recipe.recipe_version_id)
         if (strength := signal_weight(signal, policy))
     )
     denominator = sum(abs(strength) for _, strength, _ in sources)
     picks: list[ContentPick] = []
     for candidate in pool:
-        row = _Features.prepare(candidate, policy, weights)
+        row = _Features.prepare(candidate, policy, weights, title_bits)
         terms: list[float] = []
         best = 0.0
         reason = None

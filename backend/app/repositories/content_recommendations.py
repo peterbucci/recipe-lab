@@ -128,17 +128,26 @@ def _load_features(
     if not version_ids:
         return {}
 
-    # Aggregate separately so that neither actions nor categories multiply the
-    # ingredient occurrences. Only exact editions that pass the read policy enter.
+    # Aggregate each relation once for this batch. Joining individual actions
+    # and categories would multiply the ingredient occurrences.
+    versions = any_(sql_cast(list(version_ids), ARRAY(Uuid)))
     categories = (
-        select(func.array_agg(RecipeVersionCategory.recipe_category_id))
-        .where(RecipeVersionCategory.recipe_version_id == RecipeVersion.id)
-        .scalar_subquery()
+        select(
+            RecipeVersionCategory.recipe_version_id,
+            func.array_agg(RecipeVersionCategory.recipe_category_id).label("ids"),
+        )
+        .where(RecipeVersionCategory.recipe_version_id == versions)
+        .group_by(RecipeVersionCategory.recipe_version_id)
+        .subquery()
     )
     actions = (
-        select(func.array_agg(RecipeInstructionAction.action_type_id.distinct()))
-        .where(RecipeInstructionAction.recipe_version_id == RecipeVersion.id)
-        .scalar_subquery()
+        select(
+            RecipeInstructionAction.recipe_version_id,
+            func.array_agg(RecipeInstructionAction.action_type_id.distinct()).label("ids"),
+        )
+        .where(RecipeInstructionAction.recipe_version_id == versions)
+        .group_by(RecipeInstructionAction.recipe_version_id)
+        .subquery()
     )
     statement = (
         select(
@@ -146,18 +155,17 @@ def _load_features(
             RecipeEdition.recipe_id,
             RecipeEdition.lineage_id,
             RecipeVersion.title,
-            categories,
-            actions,
+            categories.c.ids,
+            actions.c.ids,
             RecipeVersion.servings,
             func.coalesce(
                 RecipeEdition.previous_recipe_version_id, RecipeVersion.parent_version_id
             ),
         )
         .join(RecipeEdition, RecipeEdition.recipe_version_id == RecipeVersion.id)
-        .where(
-            RecipeVersion.id == any_(sql_cast(list(version_ids), ARRAY(Uuid))),
-            publicly_readable_recipe_version_filter(),
-        )
+        .outerjoin(categories, categories.c.recipe_version_id == RecipeVersion.id)
+        .outerjoin(actions, actions.c.recipe_version_id == RecipeVersion.id)
+        .where(RecipeVersion.id == versions, publicly_readable_recipe_version_filter())
     )
     if current_only:
         statement = statement.where(current_recipe_version_filter())

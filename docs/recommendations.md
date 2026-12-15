@@ -1,6 +1,6 @@
 # Recommendations and Offline Evaluation
 
-Recipe Lab defaults to `baseline-v1`. The local member experiment can also run `content-v2`. Both scorers live in the backend. FastAPI never imports the offline evaluation package or trains a model.
+Recipe Lab defaults to `baseline-v1`. The local member experiment can also run `content-v2`. Both scorers live in the backend. FastAPI never imports the offline package or trains a model.
 
 ## Current product status
 
