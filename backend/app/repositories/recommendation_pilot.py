@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import and_, delete, distinct, func, select, tuple_, update
 from sqlalchemy.orm import Session
 
+from app.core.config import MemberRecommendationStrategy
 from app.models import (
     ACCOUNT_KIND_MEMBER,
     USER_STATUS_ACTIVE,
@@ -68,7 +69,7 @@ def remove_hidden_recipe(session: Session, actor: UUID, recipe_id: UUID, now: da
         .where(
             RecommendationExposure.user_id == actor,
             RecommendationExposure.undone_at.is_(None),
-            RecommendationExposure.strategy == "baseline-v1",
+            RecommendationExposure.strategy.in_(("baseline-v1", "content-v2")),
             RecommendationExposure.recipe_version_id.in_(
                 select(RecipeEdition.recipe_version_id).where(RecipeEdition.recipe_id == recipe_id)
             ),
@@ -113,11 +114,18 @@ def purge_restored_dismissals(session: Session, now: datetime) -> int:
     return len(removed.all())
 
 
-def experiment_report(session: Session, now: datetime) -> dict[str, dict[str, int]]:
+def experiment_report(
+    session: Session,
+    now: datetime,
+    *,
+    active_strategy: MemberRecommendationStrategy = "baseline-v1",
+) -> dict[str, dict[str, int]]:
     """Aggregate acknowledged positions and subsequent actions in a single snapshot."""
+    strategies = ("baseline-v1", "featured-v1", "content-v2")
     report = {
         strategy: dict(displays=0, views=0, saves=0, high_ratings=0, forks=0)
-        for strategy in ("baseline-v1", "featured-v1")
+        for strategy in strategies
+        if strategy != "content-v2" or strategy == active_strategy
     }
     exposure = RecommendationExposure
     choices = RecommendationSettings
@@ -138,7 +146,8 @@ def experiment_report(session: Session, now: datetime) -> dict[str, dict[str, in
             choices.track_displays,
             choices.contribute,
             exposure.contribute,
-            exposure.strategy.in_(tuple(report)),
+            # A rollback must not reassign an action to an earlier baseline display.
+            exposure.strategy.in_(strategies),
             exposure.displayed_at >= choices.updated_at,
             exposure.displayed_at >= choices.contribution_since,
             exposure.displayed_at > now - EXPOSURE_RETENTION,
@@ -146,7 +155,7 @@ def experiment_report(session: Session, now: datetime) -> dict[str, dict[str, in
         )
         .cte("displays")
     )
-    # PostgreSQL DISTINCT ON assigns each action to one position across both strategies.
+    # PostgreSQL DISTINCT ON assigns each action to one position across all strategies.
     # The immutable position ID breaks ties when two receipts were acknowledged together.
     event = PreferenceEvent
     position = displays.c

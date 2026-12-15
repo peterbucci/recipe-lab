@@ -181,6 +181,21 @@
         "title": "ApproveIngredientCatalogRequest",
         "type": "object"
       },
+      "ContentReasonCode": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RecommendationReasonCode"
+          },
+          {
+            "enum": [
+              "similar_method",
+              "similar_category",
+              "related_recipe"
+            ],
+            "type": "string"
+          }
+        ]
+      },
       "CookFollowStateResponse": {
         "additionalProperties": false,
         "properties": {
@@ -2291,7 +2306,7 @@
       "MemberRecommendationItem": {
         "properties": {
           "reason_code": {
-            "$ref": "#/components/schemas/RecommendationReasonCode"
+            "$ref": "#/components/schemas/ContentReasonCode"
           },
           "recipe": {
             "$ref": "#/components/schemas/RecipeCardSummary"
@@ -2303,6 +2318,13 @@
         ],
         "title": "MemberRecommendationItem",
         "type": "object"
+      },
+      "MemberRecommendationStrategy": {
+        "enum": [
+          "baseline-v1",
+          "content-v2"
+        ],
+        "type": "string"
       },
       "MemberRecommendationsResponse": {
         "properties": {
@@ -2336,9 +2358,7 @@
             "title": "Receipt"
           },
           "strategy": {
-            "const": "baseline-v1",
-            "title": "Strategy",
-            "type": "string"
+            "$ref": "#/components/schemas/MemberRecommendationStrategy"
           },
           "version": {
             "const": 1,

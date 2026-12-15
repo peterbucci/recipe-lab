@@ -75,6 +75,7 @@ class SnapshotRecipe:
     lineage_id: UUID | None = None
     category_ids: tuple[UUID, ...] = ()
     action_type_ids: tuple[UUID, ...] = ()
+    servings: Decimal | None = None
 
     @property
     def ingredient_ids(self) -> tuple[UUID, ...]:
@@ -262,6 +263,9 @@ def _normalized_document(
             feature["lineage_id"] = str(recipe.lineage_id)
             feature["category_ids"] = [str(key) for key in sorted(recipe.category_ids)]
             feature["action_type_ids"] = [str(key) for key in sorted(recipe.action_type_ids)]
+            # Preserve the canonical bytes of v4 catalogs captured without yields.
+            if recipe.servings is not None:
+                feature["servings"] = _decimal_text(recipe.servings)
         document["eligibility_policy_version"] = eligibility_policy_version
         document["eligibility"] = [
             {
@@ -276,7 +280,10 @@ def _normalized_document(
         eligibility_policy_version is not None
         or eligibility
         or any(
-            recipe.lineage_id is not None or recipe.category_ids or recipe.action_type_ids
+            recipe.lineage_id is not None
+            or recipe.category_ids
+            or recipe.action_type_ids
+            or recipe.servings is not None
             for recipe in recipes
         )
     ):
@@ -531,7 +538,10 @@ def _parse_structural_fingerprint(
 def _parse_recipe(value: object, index: int, *, schema_version: str) -> SnapshotRecipe:
     path = f"recipes[{index}]"
     item = _object(value, path=path)
-    _exact_keys(item, expected=_RECIPE_KEYS_BY_SCHEMA[schema_version], path=path)
+    expected = _RECIPE_KEYS_BY_SCHEMA[schema_version]
+    if schema_version == V4_SNAPSHOT_SCHEMA_VERSION and "servings" in item:
+        expected = expected | {"servings"}
+    _exact_keys(item, expected=expected, path=path)
     recipe_id: UUID | None = None
     edition_number: int | None = None
     base_recipe_version_id: UUID | None = None
@@ -542,6 +552,7 @@ def _parse_recipe(value: object, index: int, *, schema_version: str) -> Snapshot
     lineage_id: UUID | None = None
     category_ids: tuple[UUID, ...] = ()
     action_type_ids: tuple[UUID, ...] = ()
+    servings: Decimal | None = None
     if schema_version == LEGACY_SNAPSHOT_SCHEMA_VERSION:
         ingredient_measures: tuple[SnapshotIngredientMeasure, ...] = ()
         legacy_ingredient_ids = _unique_ids(item["ingredient_ids"], path=f"{path}.ingredient_ids")
@@ -550,6 +561,7 @@ def _parse_recipe(value: object, index: int, *, schema_version: str) -> Snapshot
             lineage_id = _uuid(item["lineage_id"], path=f"{path}.lineage_id")
             category_ids = _unique_ids(item["category_ids"], path=f"{path}.category_ids")
             action_type_ids = _unique_ids(item["action_type_ids"], path=f"{path}.action_type_ids")
+            servings = _optional_decimal(item.get("servings"), path=f"{path}.servings")
         ingredient_measures = tuple(
             _parse_ingredient_measure(raw, path=f"{path}.ingredient_measures[{measure_index}]")
             for measure_index, raw in enumerate(
@@ -638,6 +650,7 @@ def _parse_recipe(value: object, index: int, *, schema_version: str) -> Snapshot
         lineage_id=lineage_id,
         category_ids=category_ids,
         action_type_ids=action_type_ids,
+        servings=servings,
         structural_fingerprints=tuple(
             sorted(
                 structural_fingerprints,
@@ -647,7 +660,7 @@ def _parse_recipe(value: object, index: int, *, schema_version: str) -> Snapshot
     )
 
 
-def _parse_event(value: object, index: int) -> SnapshotEvent:
+def _parse_event(value: object, index: int, *, allow_rating_clear: bool) -> SnapshotEvent:
     path = f"events[{index}]"
     item = _object(value, path=path)
     _exact_keys(item, expected=_EVENT_KEYS, path=path)
@@ -680,7 +693,7 @@ def _parse_event(value: object, index: int) -> SnapshotEvent:
         or (
             event_type == "rating"
             and saved_value is None
-            and rating_value is not None
+            and (rating_value is not None or allow_rating_clear)
             and related_recipe_version_id is None
         )
         or (
@@ -891,7 +904,7 @@ def _parse_snapshot_document(raw: object) -> EvaluationSnapshot:
         eligibility = tuple(sorted(eligibility, key=lambda row: row.recipe_id))
 
     events = tuple(
-        _parse_event(value, index)
+        _parse_event(value, index, allow_rating_clear=is_v4)
         for index, value in enumerate(_array(document["events"], path="events"))
     )
     event_ids = {event.id for event in events}

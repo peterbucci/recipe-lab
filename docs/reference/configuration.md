@@ -409,6 +409,15 @@ The research preview and member experiment share the same online scoring bounds.
 
 For the [synthetic walkthrough](../recommendations.md#try-the-shelf-locally), set `MEMBER_RECOMMENDATIONS_ENABLED=1` and `APP_ENVIRONMENT=local` on both services. The switch is unavailable in production and the public sandbox. To stop the experiment, unset the flag and restart the services. The research preview uses only public aggregates unless this flag is active and the member has enabled personalization.
 
+## `MEMBER_RECOMMENDATION_STRATEGY`
+
+The API defaults to `baseline-v1`. An operator can set `content-v2` for a
+reviewed synthetic comparison on the local **For you** shelf. This requires
+the existing member pilot and the cook's personalization opt-in. The research
+preview always uses the baseline. The setting has no effect in the public
+sandbox or production. Restart the API with `baseline-v1` to roll back.
+Changing the ranker grants no permission to track displays or train a model.
+
 ## `RECOMMENDATION_COLLECTION_ENABLED`
 
 **Owner** is the backend. The default is `0` (off).
@@ -785,7 +794,7 @@ A setting that is unused by the current product may still be part of a supported
 | Abuse/network           | `ABUSE_RATE_LIMIT_SECRET`, `INTERNAL_NETWORK_SIGNAL_SECRET`, `INTERNAL_NETWORK_SIGNAL_TTL_SECONDS`, `ABUSE_RATE_LIMIT_*`                                                                                       |
 | Reverse-proxy trust     | `TRUSTED_PROXY_CIDRS`, `TRUSTED_PROXY_PROOF_SECRET`                                                                                                                                                           |
 | Sandbox supervision     | `SANDBOX_SUPERVISOR_HEARTBEAT_PATH`, `SANDBOX_SUPERVISOR_HEARTBEAT_TTL_SECONDS`                                                                                                                               |
-| Recommendations         | `MEMBER_RECOMMENDATIONS_ENABLED`, `RECOMMENDATION_COLLECTION_ENABLED`, `RECOMMENDATION_MAX_CANDIDATES`, `RECOMMENDATION_MAX_PROFILE_RECORDS`                                                                                                        |
+| Recommendations         | `MEMBER_RECOMMENDATIONS_ENABLED`, `MEMBER_RECOMMENDATION_STRATEGY`, `RECOMMENDATION_COLLECTION_ENABLED`, `RECOMMENDATION_MAX_CANDIDATES`, `RECOMMENDATION_MAX_PROFILE_RECORDS` |
 | Frontend backend origin | `RECIPE_API_URL`, compatibility `NEXT_PUBLIC_API_URL`                                                                                                                                                          |
 | Local Compose DB        | `POSTGRES_IMAGE`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT`                                                                                                                         |
 | Tests                   | `TEST_DATABASE_URL`                                                                                                                                                                                            |

@@ -7,14 +7,16 @@ and duplicate-scoring baselines.
 
 FastAPI never imports the offline package. The research preview and
 [local member experiment](../docs/recommendations.md#current-product-status)
-share one deterministic online ranker, `baseline-v1`. Offline comparisons
-use that same scorer as their reference and deploy no models.
+default to `baseline-v1`. The local member shelf can also run `content-v2`
+when explicitly enabled. Offline comparisons call the same backend scorers
+and deploy no models.
 
 ## Current evidence
 
 | Area | Current result | What it means |
 | --- | --- | --- |
 | Recommendation comparison | `baseline-v1` and `content-v1` run on the committed synthetic fixture | The split, metrics, and deterministic comparison work; this is not evidence of real-user lift. |
+| [Content study](docs/evaluation.md#content-study) | `content-v2` increased family variety on a 13-cook fictional holdout | Requiring a personal explanation left 23 of 52 slots empty versus 8 with the baseline. The baseline remains the default. |
 | Retrieval replay | Snapshot v4 records which edition was eligible at the cutoff | The same fictional profiles test full ranking and bounded retrieval. A withheld current edition rules out the entire recipe. |
 | Collaborative readiness | The fixed 64-profile simulated cohort passes the structural gate | The cohort can exercise `collaborative-v1` and `hybrid-v1`; it says nothing about observed-user readiness or quality. |
 | Hybrid adoption | The fixed cohort retains `content-v1` | Primary-K NDCG lift is `0.001028`, below the `0.010000` policy minimum, and synthetic evidence is independently ineligible for adoption. |
@@ -48,6 +50,17 @@ dependency-update contract.
 
 The committed fixtures are synthetic and safe to retain. Generated snapshots
 and reports go under ignored `snapshots/` and `reports/` directories.
+
+### Compare the local content experiment
+
+Run the two validation cutoffs first. The second command verifies the frozen
+policy before scoring a separate later cohort. Both commands use fictional
+data and work without a database. Neither changes the serving strategy.
+
+```powershell
+python -m recipe_lab_evaluation content-study --validation-only
+python -m recipe_lab_evaluation content-study --output reports/content-study.json
+```
 
 ### Compare full and bounded retrieval
 

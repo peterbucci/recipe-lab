@@ -202,6 +202,25 @@ describe("Home recipe shelf", () => {
     expect(screen.getByRole("list")).toBe(grid);
   });
 
+  it.each([
+    ["similar_method", "Shares a cooking method with a recipe in your history."],
+    ["similar_category", "Shares a category with a recipe in your history."],
+    ["related_recipe", "Belongs to the same family as a recipe in your history."],
+  ])("explains %s without attributing a specific interaction to the cook", async (code, text) => {
+    request.mockResolvedValueOnce(Response.json({
+      version: 1, strategy: "content-v2", mode: "for_you", receipt: "signed-v2",
+      items: [{ recipe: pasta, reason_code: code, reason: "Other cooks loved this." }],
+    }));
+    await renderShelf();
+    fireEvent.click(forYou());
+    const reason = await screen.findByRole("button", { name: "Why this recipe?" });
+    fireEvent.focus(reason);
+    expect(reason).toHaveAccessibleDescription(text);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(text);
+    expect(screen.queryByText("Other cooks loved this.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Not interested in Garlic Pasta" })).toBeVisible();
+  });
+
   it("keeps the explanation visible when the pointer moves from the icon to the tip", async () => {
     const user = userEvent.setup();
     request.mockResolvedValueOnce(response());

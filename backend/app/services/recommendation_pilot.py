@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import ResearchSettings
+from app.core.config import MemberRecommendationStrategy, ResearchSettings
 from app.core.domain_errors import (
     DomainConflictError,
     DomainForbiddenError,
@@ -42,9 +42,8 @@ from app.schemas.recommendations import (
     RecommendationSettingsResponse,
 )
 from app.services.auth import utc_now
-from app.services.recommendation_scoring import BASELINE_STRATEGY
 
-type Strategy = Literal["baseline-v1", "featured-v1"]
+type Strategy = MemberRecommendationStrategy | Literal["featured-v1"]
 
 
 class PilotDisabled(DomainForbiddenError):
@@ -103,6 +102,14 @@ def _tracking_enabled(member: RecommendationSettings, settings: ResearchSettings
     )
 
 
+def _strategy_enabled(strategy: Strategy, settings: ResearchSettings) -> bool:
+    # The baseline remains a valid fallback while the content experiment is enabled.
+    return settings.member_recommendations_enabled and (
+        strategy in ("baseline-v1", "featured-v1")
+        or strategy == settings.member_recommendation_strategy
+    )
+
+
 def issue_receipt(
     member: RecommendationSettings,
     settings: ResearchSettings,
@@ -111,9 +118,14 @@ def issue_receipt(
 ) -> str | None:
     """A signed suggestion authorizes explicit feedback without recording a display."""
     allow_display = _tracking_enabled(member, settings)
-    if not member.personalized or not versions or (strategy == "featured-v1" and not allow_display):
+    if (
+        not member.personalized
+        or not versions
+        or not _strategy_enabled(strategy, settings)
+        or (strategy == "featured-v1" and not allow_display)
+    ):
         return None
-    # These two deterministic strategies have no separate trained artifact.
+    # Each deterministic strategy is its own artifact, including after a fallback.
     receipt = _Receipt(
         id=uuid4(),
         strategy=strategy,
@@ -213,9 +225,14 @@ def read_or_update_settings(
 
 
 def _verified_suggestion(
-    session: Session, member: RecommendationSettings, display: RecommendationDisplay
+    session: Session,
+    member: RecommendationSettings,
+    settings: ResearchSettings,
+    display: RecommendationDisplay,
 ) -> _Receipt:
     receipt = _verify(member, display)
+    if not _strategy_enabled(receipt.strategy, settings):
+        raise PilotDisabled
     version = display.recipe_version_id
     if version not in current_public_recommendation_ids(session, (version,)):
         raise InvalidDisplay
@@ -228,7 +245,7 @@ def record_display(
     member = personal_settings(session, actor, settings)
     if member is None or not _tracking_enabled(member, settings):
         raise PilotDisabled
-    receipt = _verified_suggestion(session, member, display)
+    receipt = _verified_suggestion(session, member, settings, display)
     if not receipt.allow_display:
         raise InvalidDisplay
     if displayed_position(session, actor, receipt.id, display.position) is None:
@@ -253,8 +270,8 @@ def record_dismissal(
     member = personal_settings(session, actor, settings)
     if member is None:
         raise PilotDisabled
-    receipt = _verified_suggestion(session, member, feedback)
-    if receipt.strategy != BASELINE_STRATEGY:
+    receipt = _verified_suggestion(session, member, settings, feedback)
+    if receipt.strategy == "featured-v1":
         raise InvalidDisplay
     version = feedback.recipe_version_id
     stable_id = session.scalar(

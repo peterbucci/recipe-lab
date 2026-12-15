@@ -53,8 +53,8 @@ class RecommendationExposure(UUIDPrimaryKeyMixin, Base):
         ),
         CheckConstraint("position BETWEEN 0 AND 3", name="position_range"),
         CheckConstraint(
-            "strategy IN ('baseline-v1', 'featured-v1') AND artifact_version = strategy "
-            "AND policy = 'local-v1'",
+            "strategy IN ('baseline-v1', 'featured-v1', 'content-v2') "
+            "AND artifact_version = strategy AND policy = 'local-v1'",
             name="supported_pilot",
         ),
         Index("ix_recommendation_exposures_displayed", "displayed_at", "id"),

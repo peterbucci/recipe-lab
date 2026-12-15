@@ -71,8 +71,12 @@ class AbuseSettings(ConcernSettings):
     rate_limit_window_seconds: int
 
 
+type MemberRecommendationStrategy = Literal["baseline-v1", "content-v2"]
+
+
 class ResearchSettings(ConcernSettings):
     member_recommendations_enabled: bool
+    member_recommendation_strategy: MemberRecommendationStrategy
     recommendation_collection_enabled: bool
     recommendation_max_candidates: int
     recommendation_max_profile_records: int
@@ -132,6 +136,7 @@ class Settings(BaseSettings):
     abuse_rate_limit_interaction_network: int = Field(default=2_400, ge=1, le=100_000)
 
     member_recommendations_enabled: bool = False
+    member_recommendation_strategy: MemberRecommendationStrategy = "baseline-v1"
     recommendation_collection_enabled: bool = False
     recommendation_max_candidates: int = Field(default=2_000, ge=50, le=50_000)
     recommendation_max_profile_records: int = Field(default=5_000, ge=50, le=100_000)
@@ -332,6 +337,9 @@ class Settings(BaseSettings):
         )
         return ResearchSettings(
             member_recommendations_enabled=local_pilot,
+            member_recommendation_strategy=(
+                self.member_recommendation_strategy if local_pilot else "baseline-v1"
+            ),
             recommendation_collection_enabled=local_pilot
             and self.recommendation_collection_enabled,
             recommendation_max_candidates=self.recommendation_max_candidates,

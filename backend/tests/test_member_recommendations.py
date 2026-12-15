@@ -21,7 +21,7 @@ from app.testing.recommendation_fixtures import seed_recommendation_examples
 from tests.application import application_with_database
 from tests.conftest import isolated_postgres_engine, make_alembic_config
 from tests.member_session import authenticate_client, create_member_credentials
-from tests.recommendation_support import set_recommendation_choices
+from tests.recommendation_support import set_recommendation_choices, settings_headers
 
 PATH = "/api/my/recommendations"
 FEATURED = {
@@ -61,7 +61,7 @@ def test_member_cards_require_an_onboarded_session_and_an_enabled_local_experime
     def unexpected_ranking(*args: object, **kwargs: object) -> None:
         pytest.fail("Disabled and unauthorized requests must not load history.")
 
-    monkeypatch.setattr(recommendations, "recommend_recipe_versions", unexpected_ranking)
+    monkeypatch.setattr(recommendations, "member_shelf", unexpected_ranking)
     with application_with_database(engine) as app, TestClient(app) as client:
         app.dependency_overrides[get_settings] = lambda: settings
         assert client.get(PATH).status_code == 401
@@ -138,8 +138,94 @@ def test_member_cards_use_only_the_current_session_and_public_card_fields(
         assert client.get(PATH).status_code == 401
 
 
+def test_content_strategy_is_operator_selected_only_in_the_local_pilot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("MEMBER_RECOMMENDATION_STRATEGY", raising=False)
+    default = Settings(app_environment="local", member_recommendations_enabled=True)
+    assert default.research.member_recommendation_strategy == "baseline-v1"
+    settings = Settings(
+        app_environment="local",
+        member_recommendations_enabled=True,
+        member_recommendation_strategy="content-v2",
+    )
+    assert settings.research.member_recommendation_strategy == "content-v2"
+    for change in (
+        {"sandbox_enabled": True},
+        {"app_environment": "production"},
+        {"member_recommendations_enabled": False},
+    ):
+        disabled = settings.model_copy(update=change)
+        assert disabled.research.member_recommendation_strategy == "baseline-v1"
+
+
+def test_content_shelf_is_private_grounded_and_receipt_bound(
+    member_catalog: tuple[Engine, UUID, UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import member_recommendations
+
+    engine, chicken, _ = member_catalog
+    alice = create_member_credentials(engine, user_id=uuid4(), handle="content_alice")
+    bob = create_member_credentials(engine, user_id=uuid4(), handle="content_bob")
+    settings = Settings(
+        app_environment="local",
+        member_recommendations_enabled=True,
+        member_recommendation_strategy="content-v2",
+        recommendation_collection_enabled=False,
+    )
+    with application_with_database(engine) as app, TestClient(app) as client:
+        app.dependency_overrides[get_settings] = lambda: settings
+        authenticate_client(client, alice)
+        assert client.get(PATH).json()["mode"] == "disabled"
+        set_recommendation_choices(client)
+        assert client.get(PATH).json() == {**FEATURED, "strategy": "content-v2"}
+        client.put(
+            f"/api/recipes/{chicken}/save", headers={"Idempotency-Key": str(uuid4())}
+        ).raise_for_status()
+        response = client.get(PATH, params={"strategy": "baseline-v1"})
+        assert response.headers["cache-control"] == "private, no-store"
+        body = response.raise_for_status().json()
+        assert body["strategy"] == "content-v2" and body["mode"] == "for_you"
+        assert 1 <= len(body["items"]) <= 4
+        assert len({i["recipe"]["recipe_id"] for i in body["items"]}) == len(body["items"])
+        for item in body["items"]:
+            assert set(item) == {"recipe", "reason_code"}
+            assert item["recipe"]["is_current"] and item["recipe"]["id"] != str(chicken)
+            assert item["reason_code"] in {"similar_saved", "similar_method", "similar_category"}
+        assert str(alice.user_id) not in response.text
+        first = body["items"][0]["recipe"]
+        feedback = {"receipt": body["receipt"], "position": 0, "recipe_version_id": first["id"]}
+        assert client.post(f"{PATH}/dismissals", json=feedback).status_code == 204
+        assert first["recipe_id"] not in {
+            i["recipe"]["recipe_id"] for i in client.get(PATH).json()["items"]
+        }
+        client.delete(
+            f"{PATH}/dismissals/{first['recipe_id']}", headers=settings_headers(client)
+        ).raise_for_status()
+        assert client.get("/api/recommendations").json()["strategy"] == "baseline-v1"
+        authenticate_client(client, bob)
+        set_recommendation_choices(client)
+        assert not client.get(PATH).json()["items"]
+        authenticate_client(client, alice)
+
+        def invalid_features(*args: object, **kwargs: object) -> None:
+            raise ValueError("invalid scoring features")
+
+        monkeypatch.setattr(member_recommendations, "score_content", invalid_features)
+        fallback = client.get(PATH).raise_for_status().json()
+        assert fallback["strategy"] == "baseline-v1"
+        assert fallback["receipt"] and fallback["items"]
+        feedback = {
+            "receipt": fallback["receipt"],
+            "position": 0,
+            "recipe_version_id": fallback["items"][0]["recipe"]["id"],
+        }
+        assert client.post(f"{PATH}/dismissals", json=feedback).status_code == 204
+
+
+@pytest.mark.parametrize("strategy", ["baseline-v1", "content-v2"])
 def test_card_withdrawn_during_hydration_is_dropped_without_replacement(
-    postgres_url: str, monkeypatch: pytest.MonkeyPatch
+    postgres_url: str, monkeypatch: pytest.MonkeyPatch, strategy: str
 ) -> None:
     with isolated_postgres_engine(postgres_url) as engine:
         config = make_alembic_config()
@@ -154,6 +240,8 @@ def test_card_withdrawn_during_hydration_is_dropped_without_replacement(
             member_recommendations_enabled=True,
             recommendation_collection_enabled=True,
         )
+        if strategy == "content-v2":
+            settings.member_recommendation_strategy = "content-v2"
 
         def withdraw(
             session: Session, ids: list[UUID]
@@ -179,7 +267,7 @@ def test_card_withdrawn_during_hydration_is_dropped_without_replacement(
             ranked = client.get(PATH).json()
             assert ranked["items"][0]["recipe"]["id"] == str(pasta)
             monkeypatch.setattr(recommendations, "get_recipe_card_engagement_aggregates", withdraw)
-            assert client.get(PATH).json() == FEATURED
+            assert client.get(PATH).json() == {**FEATURED, "strategy": strategy}
             assert client.get(f"/api/recipes/{pasta}").status_code == 404
             display = {"receipt": ranked["receipt"], "position": 0, "recipe_version_id": str(pasta)}
             assert client.post(f"{PATH}/displays", json=display).status_code == 409

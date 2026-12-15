@@ -3,7 +3,7 @@
 ## Boundary
 
 This document describes Recipe Lab's ranking experiments and the deterministic
-scorers evaluated beside them. Except for the shared `baseline-v1` scorer
+scorers evaluated beside them. Except for the shared `baseline-v1` and `content-v2` scorers
 and the production advisory duplicate preflight, everything
 here runs only in the offline `ml` package.
 
@@ -101,6 +101,51 @@ random, clock, or decay term.
 Structured measures are loaded but projected to canonical ingredient IDs.
 Instructions and structured cooking actions are not features. Adding either
 would require a separately versioned strategy.
+
+## `content-v2`
+
+The [backend scorer](../../backend/app/services/content_scoring.py) takes the
+eligible current editions, signed history, staple IDs, policy and result
+limit. The [offline adapter](../src/recipe_lab_evaluation/models/content_v2.py)
+translates a v4 split into those inputs. Both paths use the same ranking,
+tie breaking and reason codes. The [content study](evaluation.md#content-study)
+keeps this experiment separate from the frozen v1 comparison.
+
+The split or serving query excludes every previously touched exact version
+before scoring. A dismissed stable recipe also leaves the member pool.
+History can include earlier readable editions. Select up to 48 distinct
+versions, further bounded online by the profile limit and the candidate
+budget less 50. Active saves and current ratings come first, then public
+adaptations and unsaves, then views. Within a group prefer more recent
+activity, then smaller exact IDs.
+
+The selected policy adds 3 for a current save, twice the difference between
+the current rating and 3, and 4 per adaptation at each readable endpoint.
+Views, cleared ratings and unsaves add zero. Only positive net weights anchor
+retrieval. Low ratings can lower the ranking even when they cannot anchor it.
+
+For each candidate and history pair, average the available terms below.
+Ingredient similarity has weight 2. Each other term has weight 1. Missing
+comparisons drop out of the denominator. Known disjoint sets score zero.
+
+| Term | Comparison |
+| --- | --- |
+| Ingredients | Weighted Jaccard of governed ingredient IDs. Each ID weighs the reciprocal of its document count in the eligible unseen candidate pool at scoring time. IDs exclusive to history weigh 1. Each recipe counts once per ingredient. |
+| Title | Jaccard of case-folded alphanumeric tokens. |
+| Categories and actions | Two separate Jaccard terms over category IDs and action type IDs. Roasting and frying use distinct IDs. |
+| Quantities | Require known positive serving counts and matching ingredient, unit and package IDs. Sum occurrences per serving, compare lower and upper bounds separately by smaller divided by larger, then average the ratios. An exact quantity has two equal bounds. |
+| Relationship | Within a lineage, score 1 for the same stable recipe or a direct parent and child, 0.5 for another relative. Different families score zero. Edition numbers never measure similarity. |
+
+Sum similarities multiplied by their signed weights and divide by the sum of
+absolute weights. No usable history gives zero. Round half up to six decimal
+places, then order by descending score, trimmed case-folded title, trimmed
+original title and exact ID. Reject competing editions of one stable recipe.
+
+For Home, require a positive rounded score and a supported match from a
+positive source. Choose the strongest contribution with evidence. Within a
+pair, prefer the strongest of non-staple ingredient overlap, method, category
+and relationship, in that tie order. Only then select the top dish per
+lineage, followed by second choices in rank order if space remains.
 
 ## `content-v1`
 

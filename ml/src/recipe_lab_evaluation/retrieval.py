@@ -163,8 +163,8 @@ def _shortlist(
     return tuple(dict.fromkeys((*personalized, *global_ids)))[:capacity]
 
 
-def _rank(data: BaselineScoringInput) -> tuple[UUID, ...]:
-    result = score_baseline_recommendations(data, RANK_LIMIT)
+def _rank(data: BaselineScoringInput, *, personal_only: bool) -> tuple[UUID, ...]:
+    result = score_baseline_recommendations(data, RANK_LIMIT, personal_only=personal_only)
     return tuple(item.recipe_version_id for item in result.items)
 
 
@@ -173,11 +173,12 @@ def replay_rankings(
     *,
     candidate_limit: int = DEFAULT_CANDIDATE_LIMIT,
     profile_limit: int = DEFAULT_PROFILE_LIMIT,
+    personal_only: bool = False,
 ) -> tuple[ReplayRanking, ...]:
     """Score one population twice, changing only whether retrieval bounds apply.
 
     The split owns current-edition eligibility and all-history exclusions. This
-    replay uses the research ranking before the Home explanation filter.
+    replay defaults to the research ranking before the Home explanation filter.
     """
 
     if type(candidate_limit) is not int or candidate_limit < 1:
@@ -218,11 +219,14 @@ def replay_rankings(
             candidate_limit - len(profile.historical_sources),
         )
         data = replace(profile, candidates=pool, normalization=normalization)
-        full = _rank(data)
+        full = _rank(data, personal_only=personal_only)
         bounded = (
             full
             if len(shortlist) == len(pool)
-            else _rank(replace(data, candidates=tuple(catalog[i] for i in shortlist)))
+            else _rank(
+                replace(data, candidates=tuple(catalog[i] for i in shortlist)),
+                personal_only=personal_only,
+            )
         )
         rankings.append(ReplayRanking(case.user_id, full, bounded, shortlist))
     return tuple(rankings)

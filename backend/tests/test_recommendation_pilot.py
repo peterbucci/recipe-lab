@@ -206,6 +206,45 @@ def test_operator_restart_cannot_reclassify_a_feedback_only_receipt(pilot: Pilot
     assert not pilot.exposures()
 
 
+def test_content_receipts_keep_the_actual_strategy_on_export_undo_and_rollback(
+    pilot: Pilot,
+) -> None:
+    client = pilot.client
+    baseline = _enroll(client)
+    version = UUID(baseline["recipe_version_id"])
+    with Session(pilot.engine) as session:
+        member = session.get(RecommendationSettings, pilot.alice.user_id)
+        assert member
+        sign = recommendation_pilot.issue_receipt
+        assert sign(member, pilot.settings.research, "content-v2", (version,)) is None
+        pilot.settings.member_recommendation_strategy = "content-v2"
+        fallback = sign(member, pilot.settings.research, "baseline-v1", (version,))
+        content = sign(member, pilot.settings.research, "content-v2", (version,))
+        pending = sign(member, pilot.settings.research, "content-v2", (version,))
+        assert fallback and content and pending
+
+    for receipt in (fallback, content):
+        display = {**baseline, "receipt": receipt}
+        assert client.post(DISPLAYS, json=display).status_code == 204
+        assert client.post(DISPLAYS, json=display).status_code == 204
+    assert client.post(DISMISSALS, json={**baseline, "receipt": content}).status_code == 204
+    pilot.settings.member_recommendation_strategy = "baseline-v1"
+    for endpoint in (DISPLAYS, DISMISSALS):
+        assert client.post(endpoint, json={**baseline, "receipt": pending}).status_code == 403
+    hidden = client.get(SETTINGS).json()["hidden"]
+    assert len(hidden) == 1
+    undo = f"{DISMISSALS}/{hidden[0]['recipe_id']}"
+    assert client.delete(undo, headers=settings_headers(client)).status_code == 204
+    export = client.get(f"{SHELF}/export", headers=settings_headers(client)).json()
+    assert export["dismissals"] == []
+    assert len(export["exposures"]) == 2
+    assert {row["strategy"] for row in export["exposures"]} == {"baseline-v1", "content-v2"}
+    for row in export["exposures"]:
+        assert row["artifact_version"] == row["strategy"]
+        assert row["recipe_version_id"] == str(version)
+        assert row["undone_at"] is not None
+
+
 def test_settings_and_display_operations_require_the_session_and_csrf(pilot: Pilot) -> None:
     client = pilot.client
     display = _enroll(client)
