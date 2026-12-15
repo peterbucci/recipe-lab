@@ -201,10 +201,11 @@ The scorer derives `similar_saved`, `similar_rated`, `similar_adapted` or `simil
 
 ## Offline recommendation research
 
-The [interactive comparison](recommenders.html) shows how four v1 algorithms
-rank the same dishes for three fictional cooks. Download the HTML file from
-GitHub and open it locally. The examples use precomputed synthetic results
-and run independently of the cookbook and the member experiment.
+The [interactive timeline](recommenders.html) shows how four v1 algorithms
+respond to each save and rating by three fictional cooks. Download the HTML
+file from GitHub, open it locally and choose **Play**. The 48-recipe example
+uses precomputed synthetic results and runs independently of the cookbook
+and the member experiment.
 
 The offline package lives under:
 

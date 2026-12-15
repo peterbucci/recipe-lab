@@ -43,7 +43,7 @@ The current implementation includes:
 
 [**Compare four recommenders with fictional cooks**](docs/recommenders.html) · On GitHub, choose **Download raw file** and open the HTML file in a browser. It works offline.
 
-Try June and select **Basil Pesto Toast**. The baseline and content models both place it fifth. Similar cooks put it second, which brings it into the hybrid list at third. Switch to Theo to see how one save changes the rankings, then reveal what he saved next.
+Choose **Theo** and press **Play**. Watch four models rank 48 recipes as he saves and rates dishes. At step five, Collaborative starts using similar cooks and moves Ginger Fried Rice from 42nd to first. Select the dish to see why, then open **Results** to see how often each list predicted a save.
 
 Featured recipes are the default. In a [local experiment with synthetic accounts](docs/recommendations.md#try-the-shelf-locally), a member can choose **For you** to see up to four recipes and why each matched. Members can hide a suggestion, undo a dismissal and download their data without opting into display tracking or shared model research. The experiment is off by default and unavailable in the portfolio demo and production. The separate research preview still serves `baseline-v1`.
 

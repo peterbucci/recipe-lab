@@ -5,11 +5,12 @@ workspace**. It compares transparent ranking strategies, checks whether a
 snapshot can support collaborative experiments, and evaluates the substitution
 and duplicate-scoring baselines.
 
-Open [Four ways to rank recipes](../docs/recommenders.html) to compare
-three fictional cooks. On GitHub, choose **Download raw file** and open
-the HTML file locally. Select a dish to see its rank under each model,
-including positions outside the top four. **Reveal next save** shows how
-the rankings compare with a scripted action held back from training.
+Open the [recommendation timeline](../docs/recommenders.html) to follow
+three fictional cooks through a 48-recipe catalog. On GitHub, choose
+**Download raw file** and open the HTML file locally. Press **Play** or
+step through each save and rating. Select a dish to compare all four
+ranks. **Results** counts saves that appeared in each list's top four
+immediately before the save.
 
 FastAPI never imports the offline package. The research preview and
 [local member experiment](../docs/recommendations.md#current-product-status)

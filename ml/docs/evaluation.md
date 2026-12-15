@@ -144,32 +144,44 @@ silently becoming misses. Unobserved versions are not asserted to be negative.
 
 ## Fictional cook comparison
 
-The [walkthrough](../../docs/recommenders.html) uses a separate
-[16-recipe catalog](../src/recipe_lab_evaluation/comparison_fixture.py).
-The eight-version regression fixture stays intact. Seed 331 produces 64
-background profiles. Three scripted histories bring the total to 67 cooks.
-All 11 collaborative readiness checks must pass. Only events before
-September 1, 2026 at 00:00 UTC inform the rankings.
+The [timeline](../../docs/recommenders.html) uses a separate
+[48-recipe catalog](../src/recipe_lab_evaluation/comparison_fixture.py).
+The eight-version regression fixture stays intact. Seed 331 generates 96
+background cooks. Each of three fictional cooks has an independent story
+with seven saves, one five-star rating and a final save after the cutoff
+of September 1, 2026 at 00:00 UTC. The full snapshot must pass all 11
+collaborative readiness checks.
 
-For each cook, all four v1 models rank the same eligible recipes. Arrows
-measure changes from the full baseline order. A dish can move up from
-outside its top four. The example uses the offline baseline before the
+Each replay starts with the same background activity. Only the selected
+cook's actions through the displayed step enter training. The other two
+stories never influence the ranking. At each step, all four v1 models
+rank the same unseen dishes. The pool shrinks from 48 to 40 as the cook
+saves or rates recipes. The example uses the offline baseline before the
 member shelf's personal explanation filter. The separate `content-v2`
 experiment plays no part in these results.
 
-| Cook | Eligible recipes | What the comparison shows |
-| --- | ---: | --- |
-| Mira | 16 | With no history, hybrid follows baseline. None of the four lists includes the later save, Apple Cinnamon Oats. |
-| Theo | 15 | After one save, collaborative follows content. The baseline ranks the later save, Tomato Bruschetta, first. Hybrid ranks it third. |
-| June | 11 | Other cooks help Basil Pesto Toast reach third in hybrid. Ginger Fried Rice ranks first in hybrid using just content and baseline because the collaborative evidence for that dish is unavailable. |
+Arrows compare a recipe's full rank with its rank at the preceding step
+in the same model, including moves from outside the top four. Selecting a
+card compares ranks across models. Collaborative follows Content until
+step five, when each cook has sufficient overlap with other profiles.
+Hybrid can use different evidence for each dish.
 
-Each example has one later save. These scripted outcomes demonstrate how
-to read the lists and cannot support a model adoption decision. The
-[generation command and tests](../README.md#rebuild-the-four-model-comparison)
-reproduce the page and check each position against the evaluation runner.
-The output includes the top four per model, their ranks across the other
-models, short evidence summaries, the three fictional histories and later
-saves, and reproducibility metadata. No event log or fitted model is shipped.
+**Results** keeps the last lists in place and reveals the final save.
+A list gets one point for each of the eight saves in its top four just
+before the save. The rating informs later rankings and earns no points.
+
+| Fictional cook | Baseline | Content | Collaborative | Hybrid |
+| --- | ---: | ---: | ---: | ---: |
+| Mira | 6 | 6 | 3 | 5 |
+| Theo | 4 | 2 | 2 | 4 |
+| June | 1 | 3 | 1 | 2 |
+
+These scripted outcomes illustrate ranking behavior and cannot establish
+which model works best for real cooks. The [generation command and tests](../README.md#rebuild-the-four-model-comparison)
+reproduce the page and check the ranks against the scorers. The output
+includes the visible lists, rank changes, explanations, scripted actions,
+and reproduction details. The background histories and fitted models
+stay out of the browser.
 
 ## Content study
 

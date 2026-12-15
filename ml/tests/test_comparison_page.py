@@ -30,14 +30,15 @@ def test_checked_in_walkthrough_reproduces_the_bounded_report(tmp_path: Path) ->
         r"fetch\(|XMLHttpRequest|localStorage|sessionStorage|document.cookie", page
     )
     assert "Synthetic data" in page
-    assert len(re.findall(r'<symbol id="dish-\d+"', page)) == 16
+    symbols = re.findall(r'<symbol id="dish-(\d+)"', page)
+    assert sorted(map(int, symbols)) == list(range(1, 49))
 
 
 def test_dish_titles_are_data_and_cannot_close_the_json_element(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     data = comparison_data()
-    data["profiles"][0]["rankings"][0][0]["title"] = "</script><b>Rice & peas</b>"
+    data["profiles"][0]["steps"][0]["rankings"][0][0]["title"] = "</script><b>Rice & peas</b>"
     monkeypatch.setattr(comparison_page, "comparison_data", lambda: data)
     html = comparison_page.comparison_html()
     assert "<b>Rice & peas</b>" not in html
