@@ -18,6 +18,7 @@ from app.services.recommendation_scoring import (
     BaselineCandidate,
     BaselineProfileEvent,
     BaselineProfileRating,
+    BaselineScoredItem,
     BaselineScoringInput,
     RecommendationIngredientMeasure,
     score_baseline_recommendations,
@@ -70,6 +71,17 @@ class _FittedBaselineV1:
         candidate_ids: tuple[UUID, ...],
         limit: int,
     ) -> tuple[UUID, ...]:
+        items = self.recommend(user_id=user_id, candidate_ids=candidate_ids, limit=limit)
+        return tuple(item.recipe_version_id for item in items)
+
+    def recommend(
+        self,
+        *,
+        user_id: UUID,
+        candidate_ids: tuple[UUID, ...],
+        limit: int,
+    ) -> tuple[BaselineScoredItem, ...]:
+        """Keep evidence and ranked IDs on the same scoring path."""
         catalog_ids = frozenset(candidate.recipe_version_id for candidate in self.candidates)
         requested_ids = validate_ranking_request(
             candidate_ids=candidate_ids,
@@ -103,7 +115,7 @@ class _FittedBaselineV1:
             ),
             limit,
         )
-        return tuple(item.recipe_version_id for item in result.items)
+        return result.items
 
 
 class BaselineV1Model:

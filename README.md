@@ -41,6 +41,10 @@ The current implementation includes:
 
 ## Recommendation experiments
 
+[**Compare four recommenders with fictional cooks**](docs/recommenders.html) · On GitHub, choose **Download raw file** and open the HTML file in a browser. It works offline.
+
+Try June and select **Basil Pesto Toast**. The baseline and content models both place it fifth. Similar cooks put it second, which brings it into the hybrid list at third. Switch to Theo to see how one save changes the rankings, then reveal what he saved next.
+
 Featured recipes are the default. In a [local experiment with synthetic accounts](docs/recommendations.md#try-the-shelf-locally), a member can choose **For you** to see up to four recipes and why each matched. Members can hide a suggestion, undo a dismissal and download their data without opting into display tracking or shared model research. The experiment is off by default and unavailable in the portfolio demo and production. The separate research preview still serves `baseline-v1`.
 
 The [offline evaluator](ml/README.md) compares the baseline with content-based, collaborative, and hybrid ranking. The published results use synthetic data and cannot tell us which approach works best for real cooks.
@@ -54,7 +58,7 @@ The [offline evaluator](ml/README.md) compares the baseline with content-based, 
 | Database       | PostgreSQL                                                             |
 | Authentication | OpenID Connect Authorization Code + PKCE, opaque application sessions  |
 | Testing        | Vitest, pytest, Playwright, accessibility and visual regression checks |
-| Research       | Python, deterministic offline ranking and evaluation                   |
+| Research       | Python 3.12+, standard library and shared Recipe Lab API scorers, locked with uv |
 | Runtime        | Docker / Docker Compose                                                |
 
 ## Running it locally

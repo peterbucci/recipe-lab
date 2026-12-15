@@ -1,0 +1,295 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">
+  <defs>
+    <linearGradient id="dish-ivory" x2=".3" y2="1">
+      <stop stop-color="#fffef1"/>
+      <stop offset="1" stop-color="#eedac0"/>
+    </linearGradient>
+    <linearGradient id="dish-crust" x2=".3" y2="1">
+      <stop stop-color="#fcc36e"/>
+      <stop offset="1" stop-color="#b65b28"/>
+    </linearGradient>
+    <ellipse id="dish-shadow" cx="33" cy="54" rx="22" ry="4" fill="#604026" opacity=".16"/>
+    <g id="dish-plate">
+      <use href="#dish-shadow" y="3"/>
+      <ellipse cx="32" cy="34" rx="30" ry="24" fill="#bc9e7d"/>
+      <ellipse cx="32" cy="31" rx="30" ry="24" fill="url(#dish-ivory)" stroke="#b69b79"/>
+      <ellipse cx="32" cy="31" rx="27" ry="21" stroke="#437672" fill="none" stroke-width="1.5"/>
+      <ellipse cx="32" cy="32" rx="23" ry="17" fill="#d5be9c"/>
+    </g>
+    <!-- The fill on each use sets the ceramic glaze. -->
+    <g id="dish-bowl">
+      <use href="#dish-shadow"/>
+      <path d="M2 24C3 39 11 56 32 56S61 40 62 24Z"/>
+      <path d="M5 35Q41 56 59 36Q52 56 32 56Q12 55 5 35" fill="#38210c" opacity=".24"/>
+      <path d="M10 39Q15 48 23 49" fill="none" stroke="#fff" opacity=".5" stroke-width="2.5" stroke-linecap="round"/>
+      <ellipse cx="32" cy="24" rx="29.5" ry="17" fill="url(#dish-ivory)" stroke="#774227" stroke-opacity=".52"/>
+      <path d="M5 25C6 5 57 4 59 25C50 9 14 9 5 25" fill="#ac8260" opacity=".52"/>
+    </g>
+    <ellipse id="dish-food" cx="32" cy="25" rx="26.5" ry="14"/>
+    <g id="dish-leaf">
+      <path d="M0 0Q-2-13 14-12Q15 3 0 0" fill="#24643b"/>
+      <path d="M0 0Q-2-12 14-12L6-6L5-9V-5Z" fill="#7bac37"/>
+      <path d="M-1 1L10-9" stroke="#bcce65" fill="none"/>
+    </g>
+    <g id="dish-basil">
+      <use href="#dish-leaf" transform="rotate(-55) scale(.84)"/>
+      <use href="#dish-leaf" transform="rotate(60) scale(.7)"/>
+      <use href="#dish-leaf" transform="rotate(-4)"/>
+    </g>
+    <g id="dish-tomato">
+      <circle r="6.2" fill="#a92a18"/>
+      <circle cx="-.6" cy="-1" r="5.4" fill="#ed4522"/>
+      <path d="M-4 0Q-4-4 0-4" stroke="#ffb37b" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+    </g>
+    <g id="dish-lemon">
+      <path d="M-12 0A12 12 0 0 0 12 0Z" fill="#efa312" stroke="#b67613"/>
+      <path d="M-11 0A11 10 0 0 0 11 0Z" fill="#ffdd31" stroke="#fff6bb" stroke-width="1.6"/>
+      <path d="M-7 8L0 0V10M0 0L7 8" fill="none" stroke="#fff6bb" stroke-width="1.4"/>
+    </g>
+    <g id="dish-pasta">
+      <use href="#dish-plate"/>
+      <path d="M8 33Q6 23 17 19C26 11 42 11 50 21C62 31 51 43 44 46C34 50 8 47 8 33"/>
+      <g stroke-linecap="round" fill="none" stroke-width="2.7" stroke="#ffd15b">
+        <path d="M14 37C4 23 38 11 44 19S28 41 16 33S33 13 47 24S37 43 25 41S14 35 14 35"/>
+        <path d="M21 43C38 50 59 34 50 26S17 25 21 31S37 32 38 25"/>
+        <path d="M11 29C14 14 21 34 37 36S44 42 40 45"/>
+      </g>
+      <path d="M27 19L34 17M20 24L25 22M14 31H18M44 32L49 30M28 38L34 39M45 40L47 38" stroke="#ffefae" stroke-width="1.8" stroke-linecap="round"/>
+    </g>
+    <g id="dish-rice">
+      <use href="#dish-food" fill="#dacbb2"/>
+      <path d="M6 25Q7 19 12 19Q15 13 21 14Q25 8 32 11C40 8 46 14 49 14Q56 15 58 25C54 40 11 40 6 25" fill="#fffbe9"/>
+      <path d="M12 23L14 22M16 29L19 30M22 33L24 32M49 22L51 20M44 31H46M41 34L39 33M25 19L27 17" stroke="#ddc8a3" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g id="dish-tofu">
+      <path d="M-7-4L1-8L8-4V5L0 9L-7 5Z" fill="#ba6027" stroke="#9f4b1b"/>
+      <path d="M-7-4L0 0L8-4L1-8Z" fill="#ffe2a0"/>
+      <path d="M-7-4L0 0V8L-7 5Z" fill="#eb9a43"/>
+      <path d="M-3-3L-1-2M3-4L2-3M1-5L-1-5" stroke="#91501a" stroke-width="1.5" stroke-linecap="round"/>
+    </g>
+    <g id="dish-onions" fill="none" stroke-width="2.6" stroke="#438138">
+      <ellipse cx="19" cy="29" rx="3" ry="2"/>
+      <ellipse cx="42" cy="14" rx="3" ry="2"/>
+      <ellipse cx="49" cy="26" rx="2.5" ry="2"/>
+      <path d="M13 24L18 21M37 34L41 31M22 17L26 16"/>
+    </g>
+    <g id="dish-berry">
+      <circle r="5.3" fill="#283260"/>
+      <circle cx="-.8" cy="-1" r="4.4" fill="#4b5b90"/>
+      <path d="M-3 0Q-3-3-1-3" stroke="#b6bedf" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+      <path d="M1-3L2-1L4-1L2 1L1 0L-1 0Z" fill="#192446"/>
+    </g>
+  </defs>
+
+  <symbol id="dish-1" viewBox="0 0 64 64">
+    <use href="#dish-pasta" fill="#bc4420"/>
+    <use href="#dish-tomato" x="17" y="24"/>
+    <use href="#dish-tomato" x="26" y="40"/>
+    <use href="#dish-tomato" x="47" y="29"/>
+    <use href="#dish-basil" transform="translate(30 29) rotate(-7)"/>
+    <use href="#dish-leaf" transform="translate(45 39) rotate(207) scale(.66)"/>
+  </symbol>
+  <symbol id="dish-2" viewBox="0 0 64 64">
+    <use href="#dish-pasta" fill="#c87a29"/>
+    <use href="#dish-lemon" transform="translate(38 17) rotate(21)"/>
+    <use href="#dish-lemon" transform="translate(27 42) rotate(198) scale(.82)"/>
+    <use href="#dish-basil" transform="translate(24 30) rotate(-52) scale(.86)"/>
+    <use href="#dish-leaf" transform="translate(36 36) rotate(21) scale(.78)"/>
+    <path d="M17 30L22 32M39 42L42 40M30 28L34 30M45 30L49 33" stroke="#fff8d0" stroke-width="2"/>
+  </symbol>
+  <symbol id="dish-3" viewBox="0 0 64 64">
+    <use href="#dish-shadow"/>
+    <g transform="rotate(-29 32 32)">
+      <rect x="2" y="19" width="60" height="32" rx="15" fill="#9d4b21"/>
+      <rect x="2" y="13" width="60" height="32" rx="15" fill="url(#dish-crust)" stroke="#b35e24"/>
+      <rect x="5" y="16" width="54" height="26" rx="13" fill="#ffcf79"/>
+      <path d="M9 35L15 22L22 27L34 16L43 23L51 18L56 26L50 37L38 33L25 39L18 34Z" fill="#487530"/>
+      <path d="M9 28L15 18L23 20L22 30L14 33ZM22 27L33 24L36 35L25 38ZM38 29L45 18L55 23L50 32L47 38L39 36Z" fill="#b32d17"/>
+      <path d="M10 27L14 17L24 21L20 29ZM22 26L33 23L35 31L25 35ZM38 25L43 15L53 19L50 29ZM39 30L48 30L46 35L39 34Z" fill="#f64f2d"/>
+      <path d="M15 21L20 23M26 29L31 27M44 19L49 21" stroke="#ffae70" stroke-width="2.5"/>
+      <use href="#dish-basil" transform="translate(32 23) rotate(14) scale(.81)"/>
+      <path d="M13 35L18 33M36 25L40 27M51 31L53 28" stroke="#fff4c7" stroke-width="3"/>
+    </g>
+  </symbol>
+  <symbol id="dish-4" viewBox="0 0 64 64">
+    <use href="#dish-shadow" y="2"/>
+    <g transform="rotate(13 32 32)">
+      <path d="M10 32Q-3 13 18 11C39 6 63 12 55 30L53 33L52 53Q50 58 36 56H15Q8 55 10 50Z" fill="#975021"/>
+      <path d="M11 27Q-1 13 14 8C24 4 40 5 50 9Q64 15 52 28V48Q50 53 43 52H16Q10 52 11 46Z" fill="#f5b458" stroke="#bc6725" stroke-width="2.5"/>
+      <path d="M16 26C2 12 25 11 32 11Q58 11 47 26L48 44Q44 49 34 46Q21 49 15 44Z" fill="#4f7126"/>
+      <path d="M14 20L19 16L29 17L38 13L48 16L43 26L46 30L40 35L44 41L31 39L18 45L22 34L17 31Z" fill="#89a831"/>
+      <use href="#dish-basil" transform="translate(30 30) rotate(-11)"/>
+      <path d="M16 20L21 22M22 36L29 34M40 39L36 36M39 25L43 23M28 43L32 41" stroke="#fff7c5" stroke-width="3" stroke-linecap="round"/>
+    </g>
+  </symbol>
+
+  <symbol id="dish-5" viewBox="0 0 64 64">
+    <use href="#dish-bowl" fill="#31526d"/>
+    <use href="#dish-rice"/>
+    <path d="M39 17Q48 8 56 21Q59 30 41 30Z" fill="#427d46"/>
+    <path d="M44 21L49 14M46 25L54 19M49 29L56 24" stroke="#abcb54" stroke-width="3"/>
+    <g transform="rotate(-21 30 22)">
+      <path d="M12 15Q31 7 49 17V30Q43 37 22 32L11 28Z" fill="#9f3923"/>
+      <path d="M11 15Q28 7 49 17L46 25L37 27L10 23Z" fill="#ff8c62"/>
+      <path d="M17 14L22 21L17 24M25 12L30 22L26 25M34 13L39 23L35 26M42 15L46 21L43 25" stroke="#ffe2a9" stroke-width="2.2" fill="none"/>
+      <path d="M11 25L37 29L47 27" fill="none" stroke="#ee5a34" stroke-width="2.4"/>
+    </g>
+    <path d="M24 33L33 29M27 36L35 31M34 35L42 31" stroke="#e7b04d" stroke-width="2.4" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="dish-6" viewBox="0 0 64 64">
+    <use href="#dish-bowl" fill="#347e7c"/>
+    <use href="#dish-rice"/>
+    <use href="#dish-basil" transform="translate(18 23) rotate(-43)"/>
+    <use href="#dish-basil" transform="translate(45 28) rotate(12)"/>
+    <use href="#dish-tofu" transform="translate(30 15) rotate(4)"/>
+    <use href="#dish-tofu" transform="translate(17 26) rotate(-21) scale(.9)"/>
+    <use href="#dish-tofu" transform="translate(44 21) rotate(10)"/>
+    <use href="#dish-tofu" transform="translate(31 28) rotate(8)"/>
+    <path d="M44 34L48 31M26 23L29 22M43 15L46 13M14 30L11 27" stroke="#39813e" stroke-width="2.7"/>
+  </symbol>
+  <symbol id="dish-7" viewBox="0 0 64 64">
+    <use href="#dish-bowl" fill="#ab5831"/>
+    <use href="#dish-food" fill="#a85d2b"/>
+    <path d="M7 25L13 19L17 18Q19 12 25 12Q31 6 35 10L43 11L51 19L57 24C55 39 11 45 7 25" fill="#efaf46"/>
+    <path d="M14 21L17 22M20 16L24 14M28 22L31 24M11 27L15 29M23 33L27 32M46 23L51 20M45 30L49 28M34 33L38 35M21 25L24 24M37 14L40 12" stroke="#ffe59a" stroke-width="3" stroke-linecap="round"/>
+    <path d="M13 24L17 26M27 32L32 34M50 27L54 25M43 19L47 17" stroke="#d0531a" stroke-width="4"/>
+    <path d="M20 24C16 21 25 10 31 12Q40 9 42 16Q49 19 41 26Q40 29 33 27Q23 32 20 24" fill="#fffbdf"/>
+    <ellipse cx="32" cy="20" rx="7" ry="6" fill="#ff9208"/>
+    <path d="M28 20Q28 17 31 17" stroke="#ffdb48" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <use href="#dish-onions"/>
+  </symbol>
+  <symbol id="dish-8" viewBox="0 0 64 64">
+    <use href="#dish-bowl" y="4" fill="#972f27"/>
+    <use href="#dish-food" y="4" fill="#9d3517"/>
+    <path d="M8 32Q3 21 21 20Q34 10 46 23T56 28Q56 15 37 21T12 29Q11 40 36 35T53 36M16 37Q10 25 24 24C50 23 44 33 32 31S25 22 32 18M20 40Q33 27 50 31M17 27Q45 40 49 23M33 17L37 8L41 14L38 29" fill="none" stroke="#f69f34" stroke-width="3" stroke-linecap="round"/>
+    <path d="M16 22L23 21M35 12L30 27L25 27M40 26L45 28M23 38L31 39" stroke="#ffdc77" stroke-width="2.3" fill="none" stroke-linecap="round"/>
+    <path d="M24 13L62 2L63 5L24 15ZM25 13L63 10V13L25 15Z" fill="#744024"/>
+    <path d="M35 10L34 17M39 11L38 16" stroke="#ffcc5b" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M17 32Q29 33 32 23L36 24Q29 39 17 32M42 37Q44 28 52 26Q55 31 42 37" fill="#ff3c20" stroke="#a8280e"/>
+    <use href="#dish-onions" y="4"/>
+  </symbol>
+  <symbol id="dish-9" viewBox="0 0 64 64">
+    <defs>
+      <g id="dish-chickpea">
+        <circle r="5.4" fill="#a74010"/>
+        <path d="M-5 0A5 5 0 1 1 2 4L1 6L0 4Q-5 4-5 0" fill="#ffa927"/>
+        <path d="M-3 0Q-2-3 0-3" fill="none" stroke="#ffdf7b" stroke-width="2" stroke-linecap="round"/>
+      </g>
+    </defs>
+    <use href="#dish-bowl" fill="#326b65"/>
+    <use href="#dish-food" fill="#c54713"/>
+    <use href="#dish-chickpea" x="22" y="17"/>
+    <use href="#dish-chickpea" x="33" y="14"/>
+    <use href="#dish-chickpea" x="44" y="18"/>
+    <use href="#dish-chickpea" x="13" y="24"/>
+    <use href="#dish-chickpea" x="25" y="25"/>
+    <use href="#dish-chickpea" x="39" y="25"/>
+    <use href="#dish-chickpea" x="51" y="25"/>
+    <use href="#dish-chickpea" x="19" y="31"/>
+    <use href="#dish-chickpea" x="30" y="33"/>
+    <use href="#dish-chickpea" x="43" y="32"/>
+    <use href="#dish-basil" transform="translate(31 24) rotate(-15) scale(.9)"/>
+  </symbol>
+  <symbol id="dish-10" viewBox="0 0 64 64">
+    <use href="#dish-bowl" fill="#5b6e9c"/>
+    <use href="#dish-food" fill="#b3551d"/>
+    <use href="#dish-food" y="1" transform="translate(3 1) scale(.9)" fill="#e88a2b"/>
+    <path d="M10 23Q18 13 29 15C64 10 64 38 27 36C2 34 7 18 31 19C52 19 46 32 30 30Q20 29 22 25" fill="none" stroke="#fff3cc" stroke-width="3" stroke-linecap="round"/>
+    <path d="M19 21L23 20M25 33L28 34M34 13L39 15M45 25L48 24M14 28L16 29M41 31L44 30M30 26H31" stroke="#983c17" stroke-width="2" stroke-linecap="round"/>
+    <use href="#dish-leaf" transform="translate(28 25) rotate(-16) scale(.82)"/>
+    <use href="#dish-leaf" transform="translate(28 25) rotate(178) scale(.56)"/>
+  </symbol>
+  <symbol id="dish-11" viewBox="0 0 64 64">
+    <use href="#dish-bowl" fill="#ac683e"/>
+    <use href="#dish-food" fill="#c84616"/>
+    <use href="#dish-food" transform="translate(2 5) scale(.92 .82)" fill="#fa7119"/>
+    <path d="M14 28Q19 36 38 34M24 17Q37 12 50 21" stroke="#ffac32" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M15 23Q27 14 44 23M21 26Q39 34 50 25" fill="none" stroke="#fff6cf" stroke-width="2.7" stroke-linecap="round"/>
+    <use href="#dish-leaf" transform="translate(31 25) rotate(-67) scale(.83)"/>
+    <use href="#dish-leaf" transform="translate(31 25) rotate(39) scale(.8)"/>
+    <path d="M23 28L33 21M28 29L36 22M32 30L38 25" stroke="#f7d660" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M21 16L23 15M42 31L46 30M13 26L14 26" stroke="#7b3715" stroke-width="2.1" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="dish-12" viewBox="0 0 64 64">
+    <defs>
+      <g id="dish-taco">
+        <path d="M-26 7Q-26-19-4-19Q14-20 19 6Z" fill="#e07c19" stroke="#a9511f"/>
+        <path d="M-25 4L-26-5L-20-6L-20-12L-13-10L-9-17L-4-14L2-18L6-14L15-15L19-7L24-8L22 3Z" fill="#47883b"/>
+        <path d="M-21-3L-20-8L-14-6L-14-11L-7-10L-7-15L-1-12L7-15L10-10L18-11L20-4Z" fill="#9cbb32"/>
+        <path d="M-17 3C-27-3-17-12-12-7S-13 4-17 3M-4-5C-14-8-6-17 0-11Q5-5-4-5M8-3C2-8 9-15 14-11S16 0 8-3" fill="#692e20"/>
+        <path d="M-14-12L-8-14L-6-8L-11-6ZM0-14L5-15L7-9L2-8ZM15-6L21-8L23-2L17-1Z" fill="#f4421f"/>
+        <path d="M-20 11Q-20-6 0-8Q24-10 26 11Z" fill="#ffcf4c" stroke="#b96124" stroke-width="1.6"/>
+        <path d="M-18 7Q-11-8 5-5" fill="none" stroke="#fff299" stroke-width="2.4"/>
+        <path d="M-11 6L-9 5M-5 2L-3 1M8 1L10 2M15 6L16 7" stroke="#d77f1b" stroke-width="2"/>
+      </g>
+    </defs>
+    <use href="#dish-shadow"/>
+    <use href="#dish-taco" transform="translate(28 26) rotate(-18) scale(.9)"/>
+    <use href="#dish-taco" transform="translate(34 41) rotate(-12)"/>
+  </symbol>
+
+  <symbol id="dish-13" viewBox="0 0 64 64">
+    <defs>
+      <g id="dish-pancake">
+        <ellipse rx="25" ry="12" cy="5" fill="#9c4b23"/>
+        <ellipse rx="25" ry="12" cy="3" fill="#ffd98b"/>
+        <ellipse rx="25" ry="12" fill="url(#dish-crust)" stroke="#b76524"/>
+      </g>
+    </defs>
+    <use href="#dish-shadow" y="2"/>
+    <use href="#dish-pancake" x="32" y="39"/>
+    <use href="#dish-pancake" x="31" y="31"/>
+    <use href="#dish-pancake" x="33" y="23"/>
+    <path d="M18 20C26 10 51 16 49 23Q48 28 46 32V39C46 43 41 44 41 39V33Q38 28 30 32Q26 32 26 42Q26 50 21 47Q18 46 19 34Q20 32 15 31Q11 25 18 20" fill="#a14211"/>
+    <path d="M21 43V34M43 37V33M30 28L35 27" stroke="#ff8d18" stroke-width="2" stroke-linecap="round"/>
+    <path d="M24 18L36 14L43 19V23L31 27L24 22Z" fill="#ffce4b"/>
+    <path d="M24 18L36 14L43 19L31 23Z" fill="#fff1ab"/>
+    <use href="#dish-berry" x="19" y="19"/>
+    <use href="#dish-berry" x="25" y="12"/>
+    <use href="#dish-berry" x="48" y="23"/>
+    <use href="#dish-berry" x="51" y="50"/>
+    <use href="#dish-berry" x="42" y="54"/>
+  </symbol>
+  <symbol id="dish-14" viewBox="0 0 64 64">
+    <defs>
+      <g id="dish-muffin">
+        <path d="M-16-3L-12 18Q0 24 12 18L16-3Z" fill="#8c4927"/>
+        <path d="M-12 1L-10 17M-6 2L-5 19M1 2V19M7 1L6 18M13 1L11 16" stroke="#d9934a" stroke-width="3"/>
+        <path d="M-19-3Q-20-12-13-15Q-8-22 0-19Q9-20 13-14Q21-10 19-3C18 5-18 5-19-3" fill="url(#dish-crust)" stroke="#9e4b21"/>
+        <path d="M-17-4Q-14-14-8-13Q-6-18 1-17Q6-17 10-14" stroke="#ffdb89" stroke-width="3" fill="none"/>
+        <ellipse cy="-10" rx="7" ry="5" fill="#ffdf6a" stroke="#b95d26"/>
+        <path d="M-2-12L1-10L-2-9M-12-6L-10-4M-4-3L-2-4M9-6L12-8M12-12L14-10" stroke="#8c421e" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+      </g>
+    </defs>
+    <use href="#dish-shadow" y="3"/>
+    <use href="#dish-muffin" transform="translate(20 26) rotate(-11) scale(.88)"/>
+    <use href="#dish-muffin" transform="translate(40 35) rotate(8) scale(1.06)"/>
+  </symbol>
+  <symbol id="dish-15" viewBox="0 0 64 64">
+    <use href="#dish-shadow" y="2"/>
+    <path d="M5 29L45 11L58 27V47L21 57L5 52Z" fill="#bb6828" stroke="#8f4823"/>
+    <path d="M6 30L48 27V50L6 50Z" fill="#ffcd4b"/>
+    <path d="M6 40L49 37V42L6 43Z" fill="#fffadc"/>
+    <path d="M6 32L48 28V32L7 36Z" fill="#ea972a"/>
+    <path d="M5 28L39 10Q55 11 59 24Q56 39 51 30Q48 25 45 34Q43 41 39 33Q38 28 32 31L10 34Q2 35 5 28" fill="#fff5d7" stroke="#c79552"/>
+    <use href="#dish-lemon" transform="translate(49 23) rotate(193) scale(.95)"/>
+    <use href="#dish-berry" x="22" y="24"/>
+    <use href="#dish-berry" x="30" y="18"/>
+    <use href="#dish-berry" x="34" y="25"/>
+    <use href="#dish-berry" x="54" y="51"/>
+    <path d="M13 46H15M38 45H41M27 36L29 38" stroke="#5b4970" stroke-width="4" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="dish-16" viewBox="0 0 64 64">
+    <use href="#dish-bowl" fill="#6f8840"/>
+    <use href="#dish-food" fill="#d99949"/>
+    <use href="#dish-food" transform="translate(2 4) scale(.93 .87)" fill="#ffe6af"/>
+    <path d="M15 25L18 26M21 33L26 32M38 33L42 32M49 26L52 25M43 17L45 19M19 18L22 17M31 36L34 34" stroke="#b87634" stroke-width="2.3" stroke-linecap="round"/>
+    <g transform="rotate(12 33 24)" stroke="#c93619" stroke-width="2" fill="#fff7c0">
+      <path d="M13 22Q20 4 45 16L25 31Q18 29 13 22Z"/>
+      <path d="M17 26Q28 10 49 20L29 33Q22 32 17 26Z"/>
+      <path d="M23 30Q39 16 52 26Q39 37 23 30Z"/>
+    </g>
+    <use href="#dish-leaf" transform="translate(35 21) rotate(-37) scale(.83)"/>
+    <path d="M26 22L27 21M32 28L34 27M42 27L43 26M28 15L30 16" stroke="#ae642a" stroke-width="2.3" stroke-linecap="round"/>
+  </symbol>
+</svg>

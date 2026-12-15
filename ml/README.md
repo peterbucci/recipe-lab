@@ -5,6 +5,12 @@ workspace**. It compares transparent ranking strategies, checks whether a
 snapshot can support collaborative experiments, and evaluates the substitution
 and duplicate-scoring baselines.
 
+Open [Four ways to rank recipes](../docs/recommenders.html) to compare
+three fictional cooks. On GitHub, choose **Download raw file** and open
+the HTML file locally. Select a dish to see its rank under each model,
+including positions outside the top four. **Reveal next save** shows how
+the rankings compare with a scripted action held back from training.
+
 FastAPI never imports the offline package. The research preview and
 [local member experiment](../docs/recommendations.md#current-product-status)
 default to `baseline-v1`. The local member shelf can also run `content-v2`
@@ -32,8 +38,11 @@ The detailed contracts live in two places:
 
 ## Set up
 
-The root workspace locks the evaluator and the local backend package together,
-so the offline baseline adapter and the API call the same pure scorer.
+The evaluator uses Python 3.12+ and the standard library. Its only direct
+runtime dependency is the local `recipe-lab-api` package, which supplies
+the shared scorers and database support. The [workspace lock](../uv.lock)
+pins its dependencies. The [development extra](pyproject.toml) adds mypy,
+pytest and Ruff.
 
 ```powershell
 cd ml
@@ -50,6 +59,20 @@ dependency-update contract.
 
 The committed fixtures are synthetic and safe to retain. Generated snapshots
 and reports go under ignored `snapshots/` and `reports/` directories.
+
+### Rebuild the four-model comparison
+
+From `ml/`, regenerate the standalone page with the locked environment.
+
+```powershell
+python -m recipe_lab_evaluation compare --output ../docs/recommenders.html
+python -m pytest tests/test_comparison_fixture.py tests/test_comparison.py tests/test_comparison_page.py
+```
+
+The [walkthrough](docs/evaluation.md#fictional-cook-comparison) uses the four
+v1 scorers. The browser reads only the saved examples. It never fits a model,
+calls the application or records visitor activity. See **How it works** in
+the page for the cutoff, seed, versions, command and input digest.
 
 ### Compare the local content experiment
 

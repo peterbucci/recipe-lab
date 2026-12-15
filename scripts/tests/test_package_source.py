@@ -162,7 +162,7 @@ class SuccessfulPackageTests(SourcePackageTestCase):
         self.assertEqual(scanner["result"], "passed")
         self.assertRegex(scanner["sha256"], r"^[0-9a-f]{64}$")
         policy_report = cast(dict[str, Any], report["policy"])
-        self.assertEqual(policy_report["version"], 8)
+        self.assertEqual(policy_report["version"], 9)
         self.assertRegex(policy_report["sha256"], r"^[0-9a-f]{64}$")
         archive_report = cast(dict[str, Any], report["archive"])
         self.assertEqual(archive_report["sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
@@ -193,6 +193,27 @@ class SuccessfulPackageTests(SourcePackageTestCase):
             self.assertFalse(any(".env" in name for name in names))
             self.assertEqual(len(names), 3)
         self.assertNotIn(ignored_secret, output.read_bytes().decode("latin1"))
+
+    def test_packages_the_recommender_comparison_as_scanned_text(self) -> None:
+        assets = {
+            "docs/recommenders.html": "<!doctype html><title>Recipe Lab</title>\n",
+            "ml/src/recipe_lab_evaluation/comparison_assets/template.html": "<main></main>\n",
+            "ml/src/recipe_lab_evaluation/comparison_assets/dishes.svg": "<svg></svg>\n",
+        }
+        for path, content in assets.items():
+            self._write(path, content)
+        commit_sha = self._commit("add synthetic comparison")
+
+        output, report = self._package()
+
+        scanner = cast(dict[str, Any], report["scanner"])
+        self.assertEqual(scanner["text_files_scanned_per_pass"], 3 + len(assets))
+        self.assertEqual(scanner["passes"], ["commit-tree", "completed-archive"])
+        with zipfile.ZipFile(output) as archive:
+            for path, content in assets.items():
+                self.assertEqual(
+                    archive.read(f"recipe-lab-{commit_sha[:12]}/{path}"), content.encode("utf-8")
+                )
 
     def test_packages_only_the_reviewed_host_deployment_artifacts(self) -> None:
         self._write(
@@ -391,6 +412,17 @@ class RejectedTreeTests(SourcePackageTestCase):
         self._commit(f"add prohibited {path}")
         with self.assertRaisesRegex(package_module.PackagingError, pattern):
             self._package()
+
+    def test_comparison_html_still_requires_a_clean_text_scan(self) -> None:
+        secret = "".join(("xT7v", "R9pQ", "2nM4", "cL6s", "K8dF"))
+        self._commit_and_reject(
+            "docs/recommenders.html", f'CLIENT_SECRET="{secret}"\n', "generic-credential"
+        )
+
+    def test_comparison_svg_still_requires_utf8(self) -> None:
+        self._commit_and_reject(
+            "ml/src/recipe_lab_evaluation/comparison_assets/dishes.svg", b"\xff", "non-UTF-8"
+        )
 
     def test_rejects_environment_file(self) -> None:
         self._commit_and_reject("backend/.env.production", "VALUE=hidden\n", "Environment file")
@@ -804,6 +836,19 @@ class OpaquePngPolicyTests(SourcePackageTestCase):
 
 
 class LimitAndPathTests(SourcePackageTestCase):
+    def test_rejects_unreviewed_html_and_svg_paths(self) -> None:
+        for path in (
+            "docs/other.html",
+            "docs/recommenders.HTML",
+            "docs/dishes.svg",
+            "frontend/recommenders.html",
+            "ml/template.html",
+            "ml/src/recipe_lab_evaluation/comparison_assets/extra.svg",
+        ):
+            with self.subTest(path=path):
+                with self.assertRaisesRegex(package_module.PackagingError, "export allowlist"):
+                    package_module._validate_source_path(path, package_module.EXPORT_POLICY)
+
     def test_path_validator_rejects_portability_decoys(self) -> None:
         invalid_paths = (
             "/backend/app.py",

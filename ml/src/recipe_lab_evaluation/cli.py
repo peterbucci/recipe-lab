@@ -10,6 +10,7 @@ from pathlib import Path
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from .comparison_page import comparison_html
 from .content_study import content_study
 from .dataset import SnapshotValidationError, load_snapshot, snapshot_to_json
 from .duplicate_benchmark_codec import load_duplicate_benchmark
@@ -125,6 +126,11 @@ def _parser() -> argparse.ArgumentParser:
     source.add_argument("--fixture", choices=("catalog", "stress"))
     source.add_argument("--snapshot", type=Path)
     replay.add_argument("--output", type=Path, help="write the report here instead of stdout")
+
+    comparison = subparsers.add_parser(
+        "compare", help="build a standalone HTML comparison for three fictional cooks"
+    )
+    comparison.add_argument("--output", required=True, type=Path, help="destination HTML file")
 
     study = subparsers.add_parser(
         "content-study", help="compare content-v2 with the frozen comparators on fictional cooks"
@@ -289,6 +295,18 @@ def _snapshot_command(arguments: argparse.Namespace) -> int:
         return 1
     except OSError:
         print("error: could not write the snapshot output", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _comparison_command(arguments: argparse.Namespace) -> int:
+    try:
+        _atomic_write(arguments.output, comparison_html())
+    except (ValueError, EvaluationError) as error:
+        print(f"error: comparison failed: {error}", file=sys.stderr)
+        return 2
+    except OSError:
+        print("error: could not read assets or write the comparison", file=sys.stderr)
         return 1
     return 0
 
@@ -520,6 +538,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _snapshot_command(arguments)
     if arguments.command == "replay":
         return _replay_command(arguments)
+    if arguments.command == "compare":
+        return _comparison_command(arguments)
     if arguments.command == "content-study":
         return _content_study_command(arguments)
     if arguments.command == "simulate":

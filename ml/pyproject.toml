@@ -29,7 +29,7 @@ dev = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-recipe_lab_evaluation = ["py.typed"]
+recipe_lab_evaluation = ["py.typed", "comparison_assets/*.html", "comparison_assets/*.svg"]
 
 [tool.pytest.ini_options]
 addopts = "-q"
