@@ -258,10 +258,12 @@ class RehearsalTests(unittest.TestCase):
         self.assertIn("outside its intended networks", str(error.exception))
 
     @contextmanager
-    def _main_patches(self):
+    def _main_patches(self, *, pilot_table=None):
         baseline = dict.fromkeys(rehearsal.TABLES, 0)
         baseline.update({"recipe_versions": 34, "users": 2, "seed_fingerprint": "synthetic"})
         populated = dict(baseline)
+        if pilot_table:
+            populated[pilot_table] += 1
         for table in (
             "recipe_saves",
             "recipe_ratings",
@@ -312,6 +314,13 @@ class RehearsalTests(unittest.TestCase):
         )
         self.assertNotIn("synthetic-credential", stdout.getvalue() + stderr.getvalue())
         self.assertIn("PASS", stdout.getvalue())
+
+    def test_pilot_data_in_sandbox_fails_rehearsal(self) -> None:
+        for table in rehearsal.PILOT_TABLES:
+            with self.subTest(table=table), self._main_patches(pilot_table=table) as mocks:
+                self.assertEqual(rehearsal.main(self.arguments), 1)
+                mocks[0].assert_called_once()
+                mocks[1].assert_called_once()
 
     def test_failed_start_is_cleaned_without_starting_replacement(self) -> None:
         with self._main_patches() as (start, destroy, _visitor, _stdout, stderr):

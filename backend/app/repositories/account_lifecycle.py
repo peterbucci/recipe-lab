@@ -1,5 +1,5 @@
 import hashlib
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import delete, exists, select, text, update
@@ -30,9 +30,19 @@ from app.models import (
     RecipeReport,
     RecipeSave,
     RecipeVersionPublication,
+    RecommendationDismissal,
+    RecommendationExposure,
+    RecommendationSettings,
     User,
     UserFollow,
     UserSession,
+)
+from app.models.recommendation_pilot import EXPOSURE_RETENTION
+from app.schemas.recommendation_export import (
+    EXPORT_PAGE_SIZE,
+    DismissalExport,
+    ExposureExport,
+    RecommendationExport,
 )
 
 DELETED_REPORT_FINGERPRINT = hashlib.sha256(b"deleted-account-report").hexdigest()
@@ -95,6 +105,52 @@ def list_user_sessions_for_update(session: Session, user_id: UUID) -> list[UserS
         .with_for_update()
     )
     return list(session.scalars(statement))
+
+
+def export_recommendation_data(
+    session: Session, user_id: UUID, *, page: int = 1
+) -> RecommendationExport:
+    """Export only the locked actor's current choices and unexpired display history."""
+
+    offset = (page - 1) * EXPORT_PAGE_SIZE
+    settings = session.get(RecommendationSettings, user_id)
+    exposures = session.scalars(
+        select(RecommendationExposure)
+        .where(
+            RecommendationExposure.user_id == user_id,
+            RecommendationExposure.displayed_at > datetime.now(UTC) - EXPOSURE_RETENTION,
+        )
+        .order_by(RecommendationExposure.displayed_at, RecommendationExposure.id)
+        .offset(offset)
+        .limit(EXPORT_PAGE_SIZE + 1)
+    ).all()
+    dismissals = session.scalars(
+        select(RecommendationDismissal)
+        .where(
+            RecommendationDismissal.user_id == user_id,
+            RecommendationDismissal.restored_at.is_(None),
+        )
+        .order_by(RecommendationDismissal.recipe_id)
+        .offset(offset)
+        .limit(EXPORT_PAGE_SIZE + 1)
+    ).all()
+    return RecommendationExport(
+        personalized=settings.personalized if settings else False,
+        track_displays=settings.track_displays if settings else False,
+        contribute=settings.contribute if settings else False,
+        contribution_since=settings.contribution_since if settings else None,
+        updated_at=settings.updated_at if settings else None,
+        exposures=[
+            ExposureExport.model_validate(row, from_attributes=True)
+            for row in exposures[:EXPORT_PAGE_SIZE]
+        ],
+        dismissals=[
+            DismissalExport.model_validate(row, from_attributes=True)
+            for row in dismissals[:EXPORT_PAGE_SIZE]
+        ],
+        page=page,
+        has_more=len(exposures) > EXPORT_PAGE_SIZE or len(dismissals) > EXPORT_PAGE_SIZE,
+    )
 
 
 def purge_member_private_data(
@@ -233,7 +289,14 @@ def purge_member_private_data(
         .execution_options(**execution_options)
     )
 
-    for model in (RecipeSave, RecipeRating, PreferenceEvent):
+    for model in (
+        RecipeSave,
+        RecipeRating,
+        PreferenceEvent,
+        RecommendationExposure,
+        RecommendationDismissal,
+        RecommendationSettings,
+    ):
         session.execute(
             delete(model).where(model.user_id == user_id).execution_options(**execution_options)
         )

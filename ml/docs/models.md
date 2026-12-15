@@ -282,7 +282,7 @@ the result advisory and requires an explicit author decision before continuing.
 
 - The catalog and committed fixtures are small and synthetic; they do not
   establish statistical significance or generalization.
-- There is no recommendation-impression or randomized-exposure log, so unseen
+- Offline snapshots exclude synthetic display estimates. Unseen
   items are not reliable negatives and offline scores are not causal.
 - Shared demo activity may combine unrelated visitors and is not a coherent
   member profile.

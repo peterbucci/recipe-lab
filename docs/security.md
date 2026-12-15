@@ -170,6 +170,8 @@ Published recipe history is different. Recipe Lab retains the minimum account to
 
 A later sign-up through the same provider does not recover the deleted account's drafts, authority, or activity.
 
+The [local recommendation pilot](recommendations.md#choices-and-enrollment) requires separate consent for display tracking. Members can hide suggestions without recording a display. Restoring a recipe immediately clears the reason and removes the dismissal from the member's download. The [purge command](recommendations.md#retention-and-comparison) removes restored rows once their 15-minute retry window expires. Account deletion removes all pilot choices, signing material, displays and dismissal rows. Recovery clears the entire pilot, so restoring an old backup cannot opt anyone back in.
+
 Backup and restore behavior must preserve deletion guarantees. Restore procedures and deletion-ledger replay are documented in [Recovery](reference/recovery.md).
 
 Recipe Lab does not currently provide a separate product operation for exceptional erasure of already-published immutable recipe content. Such an operation would require its own privacy/legal policy, authority model, audit behavior, and recovery consequences; it must not be improvised by disabling integrity protections or directly editing published snapshots.

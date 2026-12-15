@@ -8,12 +8,12 @@ Recipe Lab serves one deterministic ranker, `baseline-v1`. The offline evaluatio
 
 | Endpoint | Audience and response |
 | --- | --- |
-| `GET /api/recommendations` | Research preview, disabled in the sandbox. Returns scores, components, weights, and explanation text. Signed-out requests use only public aggregates. The frontend never calls this endpoint. |
+| `GET /api/recommendations` | Research preview, disabled in the sandbox. Returns scores, components, weights, and explanation text. Only opted-in local members receive personalized rankings. All other callers use public aggregates. The frontend never calls this endpoint. |
 | `GET /api/my/recommendations?limit=4` | A signed-in member choosing **For you**. The browser uses the same-origin proxy and the API derives identity from the session. The limit is 1–4, default 4. |
 
-The member response carries `version: 1`, `strategy: "baseline-v1"`, `mode` and `items`. In `for_you` mode each item contains a `recipe` card with its exact version `id` and stable `recipe_id`, plus a `reason_code`. Both `featured` (no supported matches) and `disabled` return an empty list. The page keeps its existing Featured cards on empty results, timeout, or failure.
+The member response carries `version: 1`, `strategy: "baseline-v1"`, `mode`, `items` and a nullable `receipt`. In `for_you` mode each item contains a `recipe` card with its exact version `id` and stable `recipe_id`, plus a `reason_code`. Both `featured` (no supported matches) and `disabled` return an empty list. The page keeps its existing Featured cards on empty results, timeout, or failure.
 
-Both endpoints use `Cache-Control: private, no-store`. Only the active member's own history informs personal matches. The member response omits raw history and scoring inputs. No derived profile, ranking, impression log, or feedback data is saved by this experiment.
+Both endpoints use `Cache-Control: private, no-store`. Only the active member's own history informs personal matches. The member response omits raw history and scoring inputs. Each nonempty **For you** result includes a signed receipt so the member can dismiss a recipe immediately. Neither ranking nor dismissal creates a display record.
 
 ## Try the shelf locally
 
@@ -32,16 +32,61 @@ Use [direct local services](development.md#running-services-directly) with an is
 
 2. Give both the API and local OIDC provider `OIDC_ISSUER=http://127.0.0.1:8200`, `OIDC_CLIENT_ID=recipe-lab-rcp32` and `OIDC_REDIRECT_URI=http://127.0.0.1:3000/api/auth/callback`. Leave the client secret empty. In a separate `backend/` shell with `RCP32_ACCEPTANCE=1` and `ACCEPTANCE_DATABASE_ISOLATED=1`, run `python -m app.testing.local_oidc_provider`.
 3. Start the API on `127.0.0.1:8000` and Next.js on `127.0.0.1:3000` with `RECIPE_API_URL` and `NEXT_PUBLIC_API_URL` set to `http://127.0.0.1:8000`. Open [Recipe Lab](http://127.0.0.1:3000/), sign in as Alice and complete account setup.
-4. Save **Garlic Chicken**, return home and choose **For you**. The loading indicator should appear inside the button without moving the cards. Once **Garlic Chicken Pasta** appears, hover over, focus, or tap the info icon in the upper-right corner of its thumbnail. Check that **Why this recipe?** credits the save. Follow the title to the exact version. A subsequent revision must never silently replace that target, and a withdrawn version must stay unavailable.
-5. Delay a response, then sign out or switch to a new Bob account. Alice's results must never appear for Bob. Verify that expiry, missing evidence and a failed request leave normal discovery usable. Check keyboard focus and status announcements as well as the phone layout.
+4. Save **Garlic Chicken**, return home and open **For you settings**. Check only **Personalize recipe suggestions** and save. Leave the API collection flag at its default of `0`. Choose **For you**. The loading indicator should appear inside the button without moving the cards.
+5. On **Garlic Chicken Pasta**, hover over, focus or tap the info icon in the upper right. Check that **Why this recipe?** credits the save. Select the crossed-eye **Not interested** button in the upper left. The card should offer **Undo** immediately. Open **For you settings** and choose **Download my data**. On a fresh test account, verify that the file contains the dismissal, `track_displays` is false and the `exposures` list is empty.
+6. Close settings and select **Undo**. Check that the card returns and the dismissal disappears from **Hidden recipes** and the next download. Follow the title to the exact version. A subsequent revision must never silently replace that target, and a withdrawn version must stay unavailable.
+7. Delay a response, then sign out or switch to a new Bob account. Alice's results must never appear for Bob. Verify that expiry, missing evidence and a failed request leave normal discovery usable. Check keyboard focus and status announcements as well as the phone layout.
+
+### Choices and enrollment
+
+All three choices default to off. Existing members keep their previous personalization and contribution choices. The migration leaves display tracking off for everyone. Changing choices leaves saves, ratings, views and adaptations intact.
+
+| Choice | Effect |
+| --- | --- |
+| **Personalize recipe suggestions** | Uses the member's own history on Home and the research preview. Allows immediate dismissal of a **For you** card. Turning this off clears tracking consent and stops new personal suggestions and dismissals. |
+| **Track recipe displays** | Allows estimated displays on both shelves while personalization and operator collection are enabled. Turning this off stops new records. Dismissals, Undo and restoration still work. |
+| **Help improve suggestions for everyone** | Allows future offline snapshots to use eligible preference events from the current continuous contribution period. Turning it off excludes this member from new snapshots. Rejoining starts a fresh period. This choice does not start training. |
+
+To test display collection, set `RECOMMENDATION_COLLECTION_ENABLED=1` on the local API, restart it and reload Home. First verify that the personal shelf still works without recording displays. In **For you settings**, enable **Track recipe displays** and save. Visit each shelf, wait for a card to qualify and check the download. Turn tracking off, then confirm that no new displays appear and **Not interested** still works.
+
+For a reproducible comparison, start with fresh synthetic accounts in a disposable database. Enable all three choices for accounts in the report. Visit Featured and For you once each, run the aggregate report, then stop collection. Include a second account with contribution off as an exclusion check. Report both shelves even if either has zero qualifying displays. Stop immediately on a privacy failure, a mismatch between displayed and recorded editions or a failed deletion, expiry or recovery check. Never enroll real members under this procedure.
+
+### What counts as a display
+
+Home applies the same rule to both shelves. A card qualifies after at least half its area is visible continuously for one second in a visible, focused tab. Keyboard focus on an on-screen card control also qualifies for the same duration. The settings dialog pauses observation. The browser retries a transient failure once after another qualifying interval. These are **estimated exposures**. A returned list, a short scroll past a card and a background tab supply no evidence of attention.
+
+The API signs an ordered set of exact versions for 15 minutes. Its signature binds the member, receipt ID, policy `local-v1`, strategy, artifact version, issue time and display permission. The deterministic Featured list and baseline use their own version names (`featured-v1` and `baseline-v1`) as artifact IDs. The API issues Featured receipts only when tracking is active. Home checks the actual Featured order against the signed list before sending any acknowledgements.
+
+The browser keeps receipts in memory. Changing any member choice invalidates earlier receipts. A **For you** receipt issued while collection is off can authorize a dismissal but cannot authorize a display when collection resumes.
+
+All paths below are relative to `/api/my/recommendations`. Writes require a session and CSRF protection.
+
+| Request | Behavior |
+| --- | --- |
+| `GET /settings`, `PUT /settings` | Read or replace `personalized`, `track_displays` and `contribute`. The response includes operator availability (`collection_enabled`), hidden recipes and, when eligible, the Featured receipt and exact list. PUT, DELETE and every export page require the quoted settings `revision` in `If-Match`. A different session or changed choices cause HTTP 412. Reload before retrying. |
+| `POST /displays` | Requires active collection and tracking consent. Send the receipt, zero-based position and exact version. Only the matching member and a still-public current version qualify. Retrying a position creates no duplicate. |
+| `POST /dismissals` | **Not interested** requires a valid **For you** receipt for this member, card position and exact public current version. It works even if display acknowledgement fails or never runs. The button sends no reason. The API accepts an optional `taste`, `seen` or `diet` code and stores no prose. |
+| `DELETE /dismissals/{recipe_id}` | **Undo** or **Restore** in **Hidden recipes** restores the stable recipe even after opting out. A delayed dismissal using a receipt issued before restoration cannot hide it again. Other cards remain actionable. |
+| `GET /export?page=1` | **Download my data** exports this account's choices, timestamps, unexpired estimated displays and active dismissals. Each page holds up to 100 of each record type. The browser stops with an error above 100 pages. Downloads exclude account IDs, signing keys and receipts. |
+
+Dismissing a recipe excludes future editions of that recipe from personal results. Public Featured, ordinary discovery and other cooks' adaptations remain available. Dismissals last until restored or the account is deleted. Account deletion erases all pilot rows. [Isolated recovery](reference/recovery.md) clears the entire pilot so an old backup cannot reinstate revoked choices or reversed dismissals.
+
+### Retention and comparison
+
+Run these commands in `backend/` against the isolated database.
+
+- `python -m app.recommendation_experiment report` compares aggregate counts with collection enabled. It includes only active members with all three choices on, using contributing displays from the current settings period within the last 30 days. For each existing preference event, credit the latest matching display for that member and exact version at or before the event and less than 15 minutes earlier. Count each displayed position at most once per outcome (view, save, rating of four or five, or adaptation of the source). The report writes no new preference events. It cannot establish causal lift, dislike from a missing click, or a cooking outcome from a save.
+- `python -m app.recommendation_experiment purge` removes displays aged 30 days or more and dismissals restored at least 15 minutes ago, in batches of up to 1,000 per table. Run it daily and after a test run, even with both operator flags off. Check for skipped locked rows on the next run. Destroy the disposable database when finished.
+
+Export and reporting exclude expired displays immediately. Restoring a recipe clears the reason and removes the dismissal from personal filtering, the hidden list and downloads immediately. The row retains the member, recipe and edition IDs and the dismissal and restoration times so the API can reject delayed retries until earlier receipts expire. Physical removal requires the purge command.
 
 ### Decision and rollback
 
 Success here means reproducing the match, exact link, account isolation and fallback above. Measure p95 API latency, SQL queries, rows and history size on seeded profiles including a large history. The starting p95 budget is **300 ms** and the client timeout is **1,500 ms**. Confirm both before a pilot.
 
-Stop on any account leak, unsupported reason, stale or hidden card, browsing regression or sustained budget overrun. Set `MEMBER_RECOMMENDATIONS_ENABLED=0` and restart the API to return `disabled` on the next member request. Clear the flag on Next.js and restart it to hide the switch on page load. No deployment or data migration is required.
+Stop on any account leak, unsupported reason, stale or hidden card, browsing regression or sustained budget overrun. Set `RECOMMENDATION_COLLECTION_ENABLED=0` on the API and restart to reject new display acknowledgements while preserving personal suggestions, dismissals and saved choices. Members can still revoke tracking consent. Set `MEMBER_RECOMMENDATIONS_ENABLED=0` and restart the API to return `disabled` on the next member request. Clear the flag on Next.js and restart it to hide the switch on page load. Neither switch requires a schema change.
 
-Synthetic checks cannot establish real-world usefulness. Public release requires [#21](https://github.com/peterbucci/recipe-lab/issues/21) and an explicit postlaunch decision. Real-member enrollment also requires [#268](https://github.com/peterbucci/recipe-lab/issues/268).
+Synthetic checks cannot establish real-world usefulness. Public release requires [#21](https://github.com/peterbucci/recipe-lab/issues/21) and an explicit postlaunch decision. Before any real-member enrollment, review the 15-minute receipt and 30-day retention windows, verify cleanup, export, deletion and recovery on the target infrastructure, and approve a separate enrollment and stopping plan. [#268](https://github.com/peterbucci/recipe-lab/issues/268) covers the synthetic pilot only.
 
 ## Why the data model is useful for recommendations
 
@@ -93,7 +138,7 @@ Support signals count distinct users rather than repeated actions from the same 
 
 ### Member history
 
-For a signed-in member, the baseline can use positive history from:
+For an opted-in local member, the baseline can use positive history from the following signals.
 
 | Signal                     | Strength |
 | -------------------------- | -------: |
@@ -242,7 +287,7 @@ That scorecard still does **not** deploy anything. It only records what the offl
 
 ## Evaluation snapshots
 
-Offline evaluation runs from an immutable, versioned JSON snapshot rather than directly querying mutable current account state during scoring.
+Offline evaluation runs from an immutable, versioned JSON snapshot. The PostgreSQL extractor checks current contribution permission and its start time. It excludes display receipts, estimated exposures and dismissals. Revoking permission affects future extractions. Retire earlier affected files and rebuild them before any reuse.
 
 The current snapshot format includes:
 
@@ -430,7 +475,7 @@ The recommendation work intentionally remains limited.
 Among the current limitations:
 
 - the catalog and observed interaction history are small;
-- there is no impression log distinguishing "not shown" from "shown and ignored";
+- the offline snapshot excludes estimated displays, and there is no randomized real-member comparison.
 - views are weak behavioral evidence;
 - removing a save does not necessarily mean dislike;
 - exact ingredient overlap does not capture full culinary similarity;

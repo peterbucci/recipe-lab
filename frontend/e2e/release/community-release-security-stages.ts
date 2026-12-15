@@ -83,16 +83,12 @@ export async function verifyCrossUserAuthorization(
             : [],
         )
       : [];
-  expect(aliceRecommendationPayload.personalized).toBe(true);
-  expect(bobRecommendationPayload.personalized).toBe(true);
-  expect(recommendationIds(aliceRecommendationPayload)).toContain(
-    journey.childRecipeVersionId,
-  );
-  expect(recommendationIds(bobRecommendationPayload)).not.toContain(
-    journey.childRecipeVersionId,
-  );
-  expect(recommendationIds(bobRecommendationPayload)).not.toContain(
-    journey.rootRecipeVersionId,
+  // Neither member opted in. Their different private histories cannot alter the preview.
+  expect(aliceRecommendationPayload.personalized).toBe(false);
+  expect(bobRecommendationPayload.personalized).toBe(false);
+  expect(aliceRecommendationPayload).toEqual(bobRecommendationPayload);
+  expect(recommendationIds(aliceRecommendationPayload)).toEqual(
+    expect.arrayContaining([journey.childRecipeVersionId, journey.rootRecipeVersionId]),
   );
   expectPublicPayloadSafe(aliceRecommendationPayload);
   expectPublicPayloadSafe(bobRecommendationPayload);

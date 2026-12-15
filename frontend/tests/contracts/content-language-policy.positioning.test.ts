@@ -9,6 +9,7 @@ const HOME_SOURCES = [
   "frontend/app/page.tsx",
   "frontend/app/_components/home-public-discovery.tsx",
   "frontend/app/_components/home-recipe-shelf.tsx",
+  "frontend/app/_components/home-recipe-shelf-card.tsx",
 ];
 
 function read(path: string) {

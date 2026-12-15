@@ -215,6 +215,8 @@ def _extract_from_connection(
         ),
         parameters,
     ).all()
+    # Only the current contribution window permits a private event to leave the
+    # database. An unrelated change to personalized serving must not reset it.
     event_rows = connection.execute(
         text(
             _ELIGIBLE_RECIPE_VERSIONS_CTE
@@ -230,6 +232,7 @@ def _extract_from_connection(
                 event.related_recipe_version_id
             FROM preference_events AS event
             JOIN users AS actor ON actor.id = event.user_id
+            JOIN recommendation_settings AS settings ON settings.user_id = actor.id
             JOIN eligible_recipe_versions AS source
                 ON source.id = event.recipe_version_id
             JOIN recipe_version_publications AS source_publication
@@ -246,6 +249,8 @@ def _extract_from_connection(
                 ON child_edition.recipe_version_id = child.id
             WHERE actor.status = 'active'
                 AND actor.account_kind = 'member'
+                AND settings.contribute IS TRUE
+                AND event.occurred_at >= settings.contribution_since
                 AND event.occurred_at >= source_publication.published_at
                 AND (
                     event.event_type <> 'fork'

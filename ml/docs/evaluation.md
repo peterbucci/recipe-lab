@@ -46,6 +46,14 @@ records:
   and optional reviewed package identity; and
 - typed view, save, rating, and fork events with opaque event/profile IDs.
 
+In a local synthetic run, PostgreSQL includes preference events only for
+active members who opted into shared model improvement. The query uses
+the start of the current opt-in window. Turning contribution off excludes
+all of that member's events from subsequent snapshots. Turning it back on
+starts a new window. Personalization alone never authorizes contribution.
+The query reads no display receipts, exposure records, or dismissals.
+These rules apply to both training and holdout events.
+
 Only currently published versions are exported. A version published by the
 cutoff must also have been published under its latest audited visibility at
 that boundary. Later versions may remain as referential or holdout context but

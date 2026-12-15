@@ -1,7 +1,8 @@
 from decimal import Decimal
 from typing import Literal
+from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from app.schemas.recipes import RecipeCardSummary, RecipeSummary
 from app.services.recommendations import RecommendationReasonCode
@@ -19,6 +20,41 @@ class MemberRecommendationsResponse(BaseModel):
     mode: Literal["for_you", "featured", "disabled"]
     strategy: Literal["baseline-v1"]
     items: list[MemberRecommendationItem] = Field(max_length=MEMBER_RECOMMENDATION_LIMIT)
+    receipt: str | None = Field(max_length=2048)
+
+
+class RecommendationChoices(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    personalized: StrictBool
+    track_displays: StrictBool = False
+    contribute: StrictBool
+
+
+class HiddenRecommendation(BaseModel):
+    recipe_id: UUID
+    title: str | None
+
+
+class RecommendationSettingsResponse(RecommendationChoices):
+    track_displays: StrictBool
+    revision: str = Field(pattern="^[0-9a-f]{64}$")
+    collection_enabled: bool
+    hidden: list[HiddenRecommendation]
+    featured_receipt: str | None = Field(max_length=2048)
+    featured_version_ids: list[UUID] = Field(max_length=MEMBER_RECOMMENDATION_LIMIT)
+
+
+class RecommendationDisplay(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    receipt: str = Field(min_length=1, max_length=2048)
+    position: int = Field(ge=0, lt=MEMBER_RECOMMENDATION_LIMIT, strict=True)
+    recipe_version_id: UUID
+
+
+class RecommendationFeedback(RecommendationDisplay):
+    reason: Literal["taste", "seen", "diet"] | None = None
 
 
 class RecommendationWeightsResponse(BaseModel):

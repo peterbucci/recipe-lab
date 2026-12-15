@@ -18,6 +18,7 @@ from app.models import (
     RecipeStructuralFingerprint,
     RecipeVersion,
     RecipeVersionPublication,
+    RecommendationSettings,
     User,
 )
 from app.seeds.identifiers import measurement_uuid
@@ -706,11 +707,29 @@ def test_export_reads_occurrence_preserving_structured_measures_from_migrated_po
             )
             session.flush()
 
-            _recipes_before_deletion, events_before_deletion = _extract_from_connection(
-                connection,
-                cutoff=cutoff,
+            def exported_event_ids() -> set[UUID]:
+                session.flush()
+                _, rows = _extract_from_connection(connection, cutoff=cutoff)
+                return {row.id for row in rows}
+
+            # Personalization alone and missing settings both deny contribution.
+            settings = RecommendationSettings(user_id=user_id, personalized=True)
+            session.add(settings)
+            assert not exported_event_ids()
+
+            settings.contribute = True
+            settings.contribution_since = created_at
+            first_contributor = exported_event_ids()
+            assert included_view_id in first_contributor
+            assert deleted_view_id not in first_contributor
+
+            # A contributor can independently leave personalization disabled.
+            session.add(
+                RecommendationSettings(
+                    user_id=deleted_user_id, contribute=True, contribution_since=created_at
+                )
             )
-            assert deleted_view_id in {event.id for event in events_before_deletion}
+            assert deleted_view_id in exported_event_ids()
 
             tombstone_member_from_durable_deletion_evidence(
                 session,
@@ -799,6 +818,14 @@ def test_export_reads_occurrence_preserving_structured_measures_from_migrated_po
                 revision_id,
                 adaptation_id,
             }
+
+            # A new opt-in includes the boundary event, never the old window.
+            settings.contribute = False
+            settings.contribution_since = None
+            assert not exported_event_ids()
+            settings.contribute = True
+            settings.contribution_since = cutoff + timedelta(seconds=1)
+            assert exported_event_ids() == {post_cutoff_view_id, post_cutoff_fork_id}
         finally:
             session.close()
             if transaction.is_active:

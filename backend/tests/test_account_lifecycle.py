@@ -40,6 +40,9 @@ from app.models import (
     RecipeVersion,
     RecipeVersionCategory,
     RecipeVersionPublication,
+    RecommendationDismissal,
+    RecommendationExposure,
+    RecommendationSettings,
     User,
     UserFollow,
     UserSession,
@@ -47,14 +50,17 @@ from app.models import (
 from app.repositories.account_lifecycle import (
     DELETED_MODERATION_FINGERPRINT,
     DELETED_REPORT_FINGERPRINT,
+    export_recommendation_data,
     get_account_user_for_update,
 )
 from app.repositories.auth import get_user_session_by_id
+from app.schemas.recommendation_export import EXPORT_PAGE_SIZE
 from app.seeds.identifiers import seed_uuid
 from app.services.account_lifecycle import delete_member_account
 from app.services.auth import issue_member_session, resolve_authenticated_session
 from app.services.oidc import VerifiedOIDCIdentity
 from app.services.recipe_responses import recipe_summary_response
+from tests.database import session_with_outer_rollback
 
 
 def _settings() -> Settings:
@@ -76,6 +82,61 @@ def _identity(authenticated_at: datetime) -> VerifiedOIDCIdentity:
         suggested_display_name="Delete Me",
         authenticated_at=authenticated_at,
     )
+
+
+def test_pilot_export_is_bounded_member_only_and_has_no_signing_material(
+    seeded_api_engine: Engine,
+) -> None:
+    now = datetime.now(UTC)
+    with session_with_outer_rollback(seeded_api_engine) as session:
+        alice = User(email="alice@example.test", display_name="Alice")
+        bob = User(email="bob@example.test", display_name="Bob")
+        session.add_all([alice, bob])
+        session.flush()
+        edition = session.scalars(select(RecipeEdition).limit(1)).one()
+        settings = RecommendationSettings(user_id=alice.id, personalized=True, track_displays=True)
+        session.add(settings)
+        session.add(
+            RecommendationDismissal(
+                user_id=alice.id,
+                recipe_id=edition.recipe_id,
+                recipe_version_id=edition.recipe_version_id,
+                reason="seen",
+            )
+        )
+        for days, owner, count in (
+            (31, alice, 1),
+            (2, bob, 1),
+            (1, alice, EXPORT_PAGE_SIZE + 1),
+        ):
+            session.add_all(
+                RecommendationExposure(
+                    user_id=owner.id,
+                    receipt_id=uuid4(),
+                    position=0,
+                    strategy="featured-v1",
+                    artifact_version="featured-v1",
+                    policy="local-v1",
+                    recipe_version_id=edition.recipe_version_id,
+                    displayed_at=now - timedelta(days=days) + timedelta(seconds=i),
+                )
+                for i in range(count)
+            )
+        session.flush()
+        first = export_recommendation_data(session, alice.id)
+        last = export_recommendation_data(session, alice.id, page=2)
+        assert first.personalized and not first.contribute
+        assert first.track_displays and last.track_displays
+        assert str(alice.id) not in first.model_dump_json()
+        assert first.has_more and len(first.exposures) == EXPORT_PAGE_SIZE
+        assert not last.has_more and len(last.exposures) == 1
+        assert first.exposures[0].displayed_at == now - timedelta(days=1)
+        assert first.exposures[-1].displayed_at < last.exposures[0].displayed_at
+        assert [item.reason for item in first.dismissals] == ["seen"]
+        assert not last.dismissals
+        assert not export_recommendation_data(session, bob.id).dismissals
+        assert "receipt" not in first.model_dump_json()
+        assert settings.receipt_key not in first.model_dump_json()
 
 
 def test_account_deletion_tombstones_authorship_and_erases_private_member_state(
@@ -366,6 +427,23 @@ def test_account_deletion_tombstones_authorship_and_erases_private_member_state(
                 recipe_version_id=version.id,
                 event_type="view",
             ),
+            RecommendationSettings(user_id=deleting_user_id, personalized=True),
+            RecommendationExposure(
+                user_id=deleting_user_id,
+                receipt_id=uuid4(),
+                position=0,
+                strategy="baseline-v1",
+                artifact_version="baseline-v1",
+                policy="local-v1",
+                recipe_version_id=version.id,
+            ),
+            RecommendationDismissal(
+                user_id=deleting_user_id,
+                recipe_id=stable_recipe.id,
+                recipe_version_id=version.id,
+                reason="taste",
+            ),
+            RecommendationSettings(user_id=other_user.id, personalized=True),
             CatalogCurator(user_id=deleting_user_id, granted_by_user_id=None),
             CommunityModerator(user_id=deleting_user_id, granted_by_user_id=None),
             AbuseRateLimitBucket(
@@ -413,6 +491,10 @@ def test_account_deletion_tombstones_authorship_and_erases_private_member_state(
     assert db_session.scalar(select(func.count()).select_from(UserFollow)) == 0
     assert db_session.scalar(select(func.count()).select_from(RecipeRating)) == 0
     assert db_session.scalar(select(func.count()).select_from(PreferenceEvent)) == 0
+    assert db_session.get(RecommendationSettings, deleting_user_id) is None
+    assert db_session.get(RecommendationSettings, other_user.id) is not None
+    assert db_session.scalar(select(func.count()).select_from(RecommendationExposure)) == 0
+    assert db_session.scalar(select(func.count()).select_from(RecommendationDismissal)) == 0
     assert db_session.scalar(select(func.count()).select_from(CatalogCurator)) == 0
     assert db_session.scalar(select(func.count()).select_from(CommunityModerator)) == 0
     assert (
@@ -590,6 +672,7 @@ def test_account_deletion_waits_for_another_session_before_locking_the_user(
             user = get_account_user_for_update(session, user_id)
             assert user is not None
             assert user.status == "active"
+            session.add(RecommendationSettings(user_id=user.id, personalized=True))
 
     def delete_account() -> None:
         assert other_session_locked.wait(timeout=5)
@@ -614,3 +697,4 @@ def test_account_deletion_waits_for_another_session_before_locking_the_user(
         assert tombstone is not None
         assert tombstone.status == "deleted"
         assert session.scalar(select(func.count()).select_from(UserSession)) == 0
+        assert session.get(RecommendationSettings, user_id) is None

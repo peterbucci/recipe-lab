@@ -20,6 +20,7 @@ from app.models import (
     RecipeSave,
     RecipeVersion,
     RecipeVersionPublication,
+    RecommendationDismissal,
     UserFollow,
 )
 from app.repositories.recipe_diffs import RecipeVersionDiffIdentity
@@ -1011,6 +1012,29 @@ def test_recommendations_recheck_exact_winners_after_ranking(
         str(ADAPTATION_CURRENT_VERSION_ID),
         str(HIDDEN_SOURCE_ADAPTATION_VERSION_ID),
     }
+
+
+def test_dismissal_follows_the_stable_recipe_across_editions_only_for_its_member(
+    recipe_current_api: RecipeCurrentApi,
+) -> None:
+    engine = recipe_current_api.engine
+    with Session(engine) as session, session.begin():
+        session.add(
+            RecommendationDismissal(
+                user_id=FOLLOWER_ID,
+                recipe_id=RECIPE_ID,
+                recipe_version_id=CURRENT_VERSION_ID,
+            )
+        )
+    _advance_current_recipe(engine)
+    with Session(engine) as session:
+        private = load_recommendation_data(session, FOLLOWER_ID)
+        public = load_recommendation_data(session, None)
+        assert NEXT_CURRENT_VERSION_ID in {item.recipe.id for item in public.candidates}
+        assert {item.recipe.id for item in private.candidates} == {
+            ADAPTATION_CURRENT_VERSION_ID,
+            HIDDEN_SOURCE_ADAPTATION_VERSION_ID,
+        }
 
 
 def test_exact_recommendation_link_keeps_the_displayed_edition_after_revision(

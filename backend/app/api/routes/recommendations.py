@@ -28,6 +28,7 @@ from app.schemas.recommendations import (
     RecommendationWeightsResponse,
 )
 from app.services.recipe_responses import recipe_card_response, recipe_summary_response
+from app.services.recommendation_pilot import issue_receipt, personal_settings
 from app.services.recommendations import (
     BASELINE_STRATEGY,
     FORK_POPULARITY_WEIGHT,
@@ -65,9 +66,8 @@ RECOMMENDATION_ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
         "Research-preview API only. Home uses a separate member endpoint. "
         "Ranks recipe versions with the deterministic baseline-v1 quality, popularity, "
         "and canonical-ingredient similarity formula. Every request uses aggregate activity for "
-        "publicly readable current recipe editions. Signed-in personalization additionally "
-        "uses only the active member's private history; signed-out requests load no "
-        "account-specific history."
+        "publicly readable current recipe editions. Only opted-in local members receive "
+        "personalized results based on their own history. Other requests load no private history."
     ),
 )
 def get_recommendations(
@@ -92,11 +92,16 @@ def get_recommendations(
             message="Research recommendations are disabled in the portfolio demo.",
             headers={"Cache-Control": "no-store"},
         )
-    result = recommend_recipe_versions(
-        session,
-        authenticated.user_id if authenticated is not None else None,
-        limit,
-    )
+    actor_id = None
+    if (
+        authenticated is not None
+        and authenticated.handle
+        and settings.research.member_recommendations_enabled
+    ):
+        candidate = lock_active_member_actor(session, authenticated)
+        if personal_settings(session, candidate, settings.research):
+            actor_id = candidate
+    result = recommend_recipe_versions(session, actor_id, limit)
     adaptation_sources = get_public_recipe_adaptation_sources(
         session,
         [item.recipe for item in result.items],
@@ -159,10 +164,11 @@ def my_recommendations(
 ) -> MemberRecommendationsResponse:
     apply_private_no_store(response)
     actor_id = lock_active_member_actor(session, authenticated)
-    if not settings.research.member_recommendations_enabled:
+    member = personal_settings(session, actor_id, settings.research)
+    if member is None:
         session.commit()
         return MemberRecommendationsResponse(
-            version=1, mode="disabled", strategy=BASELINE_STRATEGY, items=[]
+            version=1, mode="disabled", strategy=BASELINE_STRATEGY, items=[], receipt=None
         )
 
     result = recommend_recipe_versions(session, actor_id, limit, personal_only=True)
@@ -185,9 +191,13 @@ def my_recommendations(
         for item in result.items
         if item.recipe.id in eligible and item.reason_code is not None
     ]
+    receipt = issue_receipt(
+        member, settings.research, BASELINE_STRATEGY, tuple(item.recipe.id for item in items)
+    )
     session.commit()
     return MemberRecommendationsResponse(
         version=1,
+        receipt=receipt,
         mode="for_you" if items else "featured",
         strategy=BASELINE_STRATEGY,
         items=items,

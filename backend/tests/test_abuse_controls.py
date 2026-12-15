@@ -97,6 +97,10 @@ def test_networks_are_canonicalized_and_subjects_are_pseudonymous() -> None:
         ("POST", f"/api/recipes/{uuid4()}/view", "interaction"),
         ("PUT", "/api/cooks/member-alpha/follow", "interaction"),
         ("DELETE", "/api/cooks/member-alpha/follow", "interaction"),
+        ("PUT", "/api/my/recommendations/settings", "interaction"),
+        ("POST", "/api/my/recommendations/displays", "interaction"),
+        ("POST", "/api/my/recommendations/dismissals", "interaction"),
+        ("DELETE", f"/api/my/recommendations/dismissals/{uuid4()}", "interaction"),
     ],
 )
 def test_protected_actions_have_explicit_policies(

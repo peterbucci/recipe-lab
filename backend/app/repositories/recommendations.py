@@ -11,10 +11,12 @@ from app.core.config import settings
 from app.models import (
     IngredientCatalogName,
     PreferenceEvent,
+    RecipeEdition,
     RecipeIngredient,
     RecipeRating,
     RecipeSave,
     RecipeVersion,
+    RecommendationDismissal,
 )
 from app.policies.recipe_visibility import publicly_readable_recipe_version_filter
 from app.repositories.recipes import current_recipe_version_filter, recipe_card_load_options
@@ -189,7 +191,14 @@ def _member_has_not_interacted(user_id: UUID) -> tuple[Any, ...]:
         PreferenceEvent.user_id == user_id,
         PreferenceEvent.related_recipe_version_id == RecipeVersion.id,
     )
-    return (~saved, ~rated, ~direct_event, ~related_event)
+    # Dismissing a recipe covers future editions, but not another cook's adaptations.
+    dismissed = exists().where(
+        RecommendationDismissal.user_id == user_id,
+        RecommendationDismissal.restored_at.is_(None),
+        RecommendationDismissal.recipe_id == RecipeEdition.recipe_id,
+        RecipeEdition.recipe_version_id == RecipeVersion.id,
+    )
+    return (~saved, ~rated, ~direct_event, ~related_event, ~dismissed)
 
 
 def _eligible_candidate_pool(user_id: UUID | None) -> Any:

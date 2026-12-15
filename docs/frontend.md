@@ -313,6 +313,10 @@ Internal technical terms are fine in code and engineering documentation when the
 
 In the [local recommendation experiment](recommendations.md#current-product-status), the home page composes the recommendations adapter with the existing browse cards. **Why this recipe?** explains the matching action in plain language. The card links to the exact suggested version. Ordinary browse links still open the current version.
 
+**For you settings** separates personal suggestions, display tracking and shared contribution. All three default to off. **Featured** stays in place while recommendations load. Each signed **For you** card offers **Not interested** immediately through the crossed-eye button on the upper left of the thumbnail. **Undo** restores that card in place. Members can also restore hidden recipes and download their data after turning off personalization.
+
+The browser starts [display checks](recommendations.md#what-counts-as-a-display) on either shelf only when the operator allows collection and the member has enabled both personalization and tracking. A failed display request never blocks a dismissal.
+
 ## Frontend architecture checks
 
 The repository includes automated checks for the boundaries described here. They cover things such as:

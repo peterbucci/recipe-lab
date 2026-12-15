@@ -1,26 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { type SetStateAction, useCallback, useEffect, useState } from "react";
 
+import { ApiTransportError } from "../../shared/api/core";
 import {
   fetchMyRecommendations,
-  type MemberRecommendationsResponse,
+  fetchRecommendationSettings,
   type RecipeCardParser,
+  type RecommendationSettings,
 } from "./recommendations-api";
 
-interface ShelfState {
+interface ShelfState<T> {
   userId: string | null;
   generation: number;
-  phase: "idle" | "loading" | "ready" | "error";
-  data: MemberRecommendationsResponse | null;
+  phase: "idle" | "loading" | "ready" | "error" | "disabled";
+  data: T | null;
 }
 
-function start(userId: string | null, generation: number): ShelfState {
+function start<T>(userId: string | null, generation: number): ShelfState<T> {
   return { userId, generation, phase: userId === null ? "idle" : "loading", data: null };
 }
 
-export function useRecommendations(userId: string | null, parseCard: RecipeCardParser) {
-  const [state, setState] = useState(() => start(userId, 0));
+function useShelfRead<T>(userId: string | null, read: (signal: AbortSignal) => Promise<T>) {
+  const [state, setState] = useState(() => start<T>(userId, 0));
   const { generation } = state;
   const retry = useCallback(() => {
     setState((current) => start(current.userId, current.generation + 1));
@@ -32,18 +34,50 @@ export function useRecommendations(userId: string | null, parseCard: RecipeCardP
   useEffect(() => {
     if (userId === null) return;
     const controller = new AbortController();
-    function finish(data: MemberRecommendationsResponse | null) {
+    function finish(phase: ShelfState<T>["phase"], data: T | null) {
       if (controller.signal.aborted) return;
       setState((current) =>
         current.userId === userId && current.generation === generation
-          ? { ...current, phase: data ? "ready" : "error", data }
+          ? { ...current, phase, data }
           : current,
       );
     }
 
-    void fetchMyRecommendations(parseCard, controller.signal).then(finish, () => finish(null));
+    void read(controller.signal).then(
+      (data) => finish("ready", data),
+      (error: unknown) => {
+        const disabled = error instanceof ApiTransportError && error.status === 403 &&
+          error.code === "recommendation_pilot_disabled";
+        finish(disabled ? "disabled" : "error", null);
+      },
+    );
     return () => controller.abort();
-  }, [userId, generation, parseCard]);
+  }, [userId, generation, read]);
 
+  return { state, setState, retry };
+}
+
+export function useRecommendations(userId: string | null, parseCard: RecipeCardParser) {
+  const read = useCallback(
+    (signal: AbortSignal) => fetchMyRecommendations(parseCard, signal),
+    [parseCard],
+  );
+  const { state, retry } = useShelfRead(userId, read);
   return { phase: state.phase, data: state.data, retry };
+}
+
+export function useRecommendationSettings(userId: string | null) {
+  const { state, setState, retry } = useShelfRead(userId, fetchRecommendationSettings);
+  const { generation, phase, data } = state;
+  const revision = data?.revision;
+  const setSettings = useCallback((next: SetStateAction<RecommendationSettings>) => {
+    setState((current) => {
+      if (current.userId !== userId || current.generation !== generation ||
+          !current.data || current.data.revision !== revision) {
+        return current;
+      }
+      return { ...current, data: typeof next === "function" ? next(current.data) : next };
+    });
+  }, [userId, generation, revision, setState]);
+  return { phase, data, retry, setSettings };
 }
