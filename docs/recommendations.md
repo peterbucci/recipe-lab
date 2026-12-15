@@ -47,6 +47,8 @@ Every suggestion needs a positive score and a personal explanation. In addition 
 
 The [fictional holdout](../ml/docs/evaluation.md#content-study) exposed a tradeoff. The family limit improved variety, but after requiring explanations the new ranker left 23 of 52 slots empty compared with 8 for the baseline. Keep the baseline as the default pending separate review.
 
+In the [80-cook follow-up](../ml/docs/view-study.md), counting views only for cooks who had done nothing else filled 77 of their 80 slots. The baseline still found more later favorites overall. The large-catalog test took 348 ms at p95 against a 300 ms target. A shorter candidate list changed two of the four suggestions. Both experiments remain offline.
+
 ### Choices and enrollment
 
 All three choices default to off. Existing members keep their previous personalization and contribution choices. The migration leaves display tracking off for everyone. Changing choices leaves saves, ratings, views and adaptations intact.

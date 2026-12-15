@@ -24,6 +24,7 @@ Model formulas are documented in [Models and deterministic scorers](models.md).
 | `replay` | Fixed fictional catalog, stress fixture or v4 snapshot | Full and bounded rankings at K=1 and K=4, plus shortlist recall |
 | `compare` | Fixed fictional v4 catalog and three example cooks | [Standalone four-model comparison](../../docs/recommenders.html) with exact ranks, reasons and later saves |
 | `content-study` | Three fixed fictional v4 cohorts | Validation comparisons and a later holdout with family diversity and explanation coverage |
+| [`view-study`](view-study.md) | Three later cohorts of 80 fictional cooks each | View policies, paired uncertainty, empty slots by cause and a separate local latency benchmark |
 | `simulate` | Event-free catalog snapshot | Deterministic synthetic preference cohort |
 | `readiness` | Recommendation snapshot | Aggregate collaborative-support gate |
 | `run` | Recommendation snapshot | Fixed-cutoff ranking comparison |
