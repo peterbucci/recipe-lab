@@ -39,6 +39,7 @@ from .substitution_evaluation import (
     evaluate_substitution_rules,
     substitution_evaluation_report_to_json,
 )
+from .view_study import view_study
 
 STRICT_INSUFFICIENT_DATA_EXIT_CODE = 3
 DEFAULT_SIMULATION_SEED = 20260822
@@ -132,13 +133,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     comparison.add_argument("--output", required=True, type=Path, help="destination HTML file")
 
-    study = subparsers.add_parser(
-        "content-study", help="compare content-v2 with the frozen comparators on fictional cooks"
-    )
-    study.add_argument(
-        "--validation-only", action="store_true", help="leave the final holdout unopened"
-    )
-    study.add_argument("--output", type=Path, help="write the report here instead of stdout")
+    for name, description in (
+        ("content-study", "compare content-v2 with the frozen comparators on fictional cooks"),
+        ("view-study", "compare view policies on fictional four-card shelves"),
+    ):
+        study = subparsers.add_parser(name, help=description)
+        study.add_argument(
+            "--validation-only", action="store_true", help="leave the final holdout unopened"
+        )
+        study.add_argument("--output", type=Path, help="write the report here instead of stdout")
 
     simulate = subparsers.add_parser(
         "simulate",
@@ -311,19 +314,21 @@ def _comparison_command(arguments: argparse.Namespace) -> int:
     return 0
 
 
-def _content_study_command(arguments: argparse.Namespace) -> int:
+def _study_command(arguments: argparse.Namespace) -> int:
+    study = view_study if arguments.command == "view-study" else content_study
+    label = arguments.command.replace("-", " ")
     try:
-        report = content_study(validation_only=arguments.validation_only)
+        report = study(validation_only=arguments.validation_only)
         content = serialize_report_document(report)
         if arguments.output is None:
             _write_stdout(content)
         else:
             _atomic_write(arguments.output, content)
     except ValueError as error:
-        print(f"error: content study failed: {error}", file=sys.stderr)
+        print(f"error: {label} failed: {error}", file=sys.stderr)
         return 2
     except OSError:
-        print("error: could not write content study results", file=sys.stderr)
+        print(f"error: could not write {label} results", file=sys.stderr)
         return 1
     return 0
 
@@ -540,8 +545,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _replay_command(arguments)
     if arguments.command == "compare":
         return _comparison_command(arguments)
-    if arguments.command == "content-study":
-        return _content_study_command(arguments)
+    if arguments.command in ("content-study", "view-study"):
+        return _study_command(arguments)
     if arguments.command == "simulate":
         return _simulate_command(arguments)
     if arguments.command == "readiness":
