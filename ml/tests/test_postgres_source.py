@@ -1,38 +1,53 @@
 import os
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4
 
 import pytest
 from app.models import (
+    ACCOUNT_KIND_DEMO,
     ACCOUNT_KIND_MEMBER,
     USER_STATUS_ACTIVE,
+    USER_STATUS_SUSPENDED,
+    CookingActionType,
     Ingredient,
     IngredientPackageSize,
     PreferenceEvent,
     Recipe,
+    RecipeCategory,
     RecipeEdition,
     RecipeIngredient,
+    RecipeInstruction,
+    RecipeInstructionAction,
     RecipeLineage,
     RecipeStructuralFingerprint,
     RecipeVersion,
+    RecipeVersionCategory,
     RecipeVersionPublication,
     RecommendationSettings,
     User,
 )
 from app.seeds.identifiers import measurement_uuid
 from app.services.account_lifecycle import tombstone_member_from_durable_deletion_evidence
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
-from recipe_lab_evaluation.dataset import SNAPSHOT_SCHEMA_VERSION, create_snapshot
+from recipe_lab_evaluation.dataset import (
+    ELIGIBILITY_POLICY_VERSION,
+    V4_SNAPSHOT_SCHEMA_VERSION,
+    EvaluationSnapshot,
+    SnapshotEligibility,
+    create_snapshot,
+    snapshot_to_json,
+)
 from recipe_lab_evaluation.sources.postgres import (
     SnapshotExportError,
     _extract_from_connection,
     _ingredient_measure,
     _recipe_relation,
+    export_postgres_snapshot,
 )
 from recipe_lab_evaluation.split import split_snapshot
 
@@ -49,6 +64,45 @@ def test_export_rejects_sandbox_provenance_before_reading_recipes_or_events() ->
     statements = [str(call.args[0]) for call in connection.execute.call_args_list]
     assert len(statements) == 2
     assert all("sandbox_generations" in statement for statement in statements)
+
+
+def test_export_rejects_members_before_materializing_content_even_for_synthetic_id() -> None:
+    with patch("recipe_lab_evaluation.sources.postgres.create_engine") as create_engine_mock:
+        engine = create_engine_mock.return_value
+        engine.dialect.name = "postgresql"
+        connection = (
+            engine.connect.return_value.execution_options.return_value.__enter__.return_value
+        )
+        connection.execute.return_value.scalar.side_effect = ["sandbox_generations", False, True]
+        with pytest.raises(SnapshotExportError, match="Member data"):
+            export_postgres_snapshot(
+                database_url="postgresql+psycopg://example.invalid/synthetic",
+                dataset_id="synthetic",
+                cutoff=datetime.now(UTC),
+                limitations=("Synthetic.",),
+            )
+    statements = [str(call.args[0]) for call in connection.execute.call_args_list]
+    assert len(statements) == 3
+    assert "FROM users" in statements[-1]
+    assert not any("recipe_versions" in stmt or "preference_events" in stmt for stmt in statements)
+    engine.connect.return_value.execution_options.assert_called_once_with(
+        isolation_level="REPEATABLE READ"
+    )
+    engine.dispose.assert_called_once()
+
+
+def test_export_adds_policy_and_limits_to_caller_provenance() -> None:
+    with patch("recipe_lab_evaluation.sources.postgres._extract", return_value=((), (), ())):
+        snapshot = export_postgres_snapshot(
+            database_url="postgresql+psycopg://example.invalid/synthetic",
+            dataset_id="synthetic",
+            cutoff=datetime.now(UTC),
+            limitations=("A caller note.",),
+        )
+    assert snapshot.schema_version == V4_SNAPSHOT_SCHEMA_VERSION
+    assert snapshot.eligibility_policy_version == ELIGIBILITY_POLICY_VERSION
+    assert "A caller note." in snapshot.limitations
+    assert any("Missing historical visibility" in note for note in snapshot.limitations)
 
 
 def test_postgres_exact_and_range_modes_keep_all_structured_fields() -> None:
@@ -174,13 +228,86 @@ def test_relation_semantics_fail_closed_for_ambiguous_or_unsupported_revisions(
         )
 
 
+def _add_version_features(session: Session, version_id: UUID) -> tuple[UUID, UUID]:
+    category = session.scalars(select(RecipeCategory).order_by(RecipeCategory.id)).first()
+    action = session.scalars(select(CookingActionType).order_by(CookingActionType.id)).first()
+    assert category is not None and action is not None
+    instruction_id = uuid4()
+    session.add(
+        RecipeVersionCategory(
+            recipe_version_id=version_id,
+            recipe_category_id=category.id,
+            category_name=category.name,
+            category_slug=category.slug,
+            display_order=0,
+        )
+    )
+    session.add(
+        RecipeInstruction(
+            id=instruction_id,
+            recipe_version_id=version_id,
+            instruction="Never export instruction prose.",
+            display_order=0,
+        )
+    )
+    session.flush()
+    for order in range(2):
+        session.add(
+            RecipeInstructionAction(
+                recipe_version_id=version_id,
+                recipe_instruction_id=instruction_id,
+                action_type_id=action.id,
+                display_order=order,
+            )
+        )
+    session.flush()
+    return category.id, action.id
+
+
+def test_export_denies_member_databases_including_suspended_and_deleted_accounts() -> None:
+    database_url = os.environ.get("TEST_DATABASE_URL")
+    if database_url is None:
+        pytest.skip("TEST_DATABASE_URL is required for the PostgreSQL export integration test")
+    engine = create_engine(database_url)
+    try:
+        with engine.connect() as connection, Session(bind=connection) as session:
+            user_id = uuid4()
+            cutoff = datetime.now(UTC)
+            member = User(
+                id=user_id,
+                email=f"export-disabled-{user_id}@example.invalid",
+                display_name="Member",
+                account_kind=ACCOUNT_KIND_MEMBER,
+                status=USER_STATUS_ACTIVE,
+            )
+            session.add(member)
+            session.flush()
+            session.add(
+                RecommendationSettings(user_id=user_id, contribute=True, contribution_since=cutoff)
+            )
+            session.flush()
+            with pytest.raises(SnapshotExportError, match="Member data"):
+                _extract_from_connection(connection, cutoff=cutoff)
+            member.status = USER_STATUS_SUSPENDED
+            session.flush()
+            with pytest.raises(SnapshotExportError, match="Member data"):
+                _extract_from_connection(connection, cutoff=cutoff)
+            tombstone_member_from_durable_deletion_evidence(
+                session, user_id=user_id, deleted_at=cutoff
+            )
+            with pytest.raises(SnapshotExportError, match="Member data"):
+                _extract_from_connection(connection, cutoff=cutoff)
+    finally:
+        engine.dispose()
+
+
 def test_export_reads_occurrence_preserving_structured_measures_from_migrated_postgres() -> None:
     database_url = os.environ.get("TEST_DATABASE_URL")
     if database_url is None:
         pytest.skip("TEST_DATABASE_URL is required for the PostgreSQL export integration test")
 
     user_id = uuid4()
-    deleted_user_id = uuid4()
+    suspended_user_id = uuid4()
     lineage_id = uuid4()
     stable_recipe_id = uuid4()
     adaptation_recipe_id = uuid4()
@@ -197,7 +324,7 @@ def test_export_reads_occurrence_preserving_structured_measures_from_migrated_po
     ingredient_id = uuid4()
     package_size_id = uuid4()
     included_view_id = uuid4()
-    deleted_view_id = uuid4()
+    suspended_view_id = uuid4()
     post_cutoff_view_id = uuid4()
     included_fork_id = uuid4()
     post_cutoff_fork_id = uuid4()
@@ -218,17 +345,17 @@ def test_export_reads_occurrence_preserving_structured_measures_from_migrated_po
                     email=f"snapshot-export-{unique_token}@example.invalid",
                     display_name="Snapshot Export Test",
                     handle=None,
-                    account_kind=ACCOUNT_KIND_MEMBER,
+                    account_kind=ACCOUNT_KIND_DEMO,
                     status=USER_STATUS_ACTIVE,
                 )
             )
             session.add(
                 User(
-                    id=deleted_user_id,
-                    email=f"deleting-export-{unique_token}@example.invalid",
-                    display_name="Deleting Export Test",
+                    id=suspended_user_id,
+                    email=f"suspended-export-{unique_token}@example.invalid",
+                    display_name="Suspended Export Test",
                     handle=None,
-                    account_kind=ACCOUNT_KIND_MEMBER,
+                    account_kind=ACCOUNT_KIND_DEMO,
                     status=USER_STATUS_ACTIVE,
                     created_at=created_at,
                 )
@@ -396,6 +523,7 @@ def test_export_reads_occurrence_preserving_structured_measures_from_migrated_po
             )
             session.flush()
 
+            category_id, action_type_id = _add_version_features(session, recipe_id)
             restored_after_cutoff_publication = RecipeVersionPublication(
                 recipe_version_id=restored_after_cutoff_id,
                 state="moderation_hidden",
@@ -446,7 +574,9 @@ def test_export_reads_occurrence_preserving_structured_measures_from_migrated_po
                         actor_user_id=user_id,
                         state_changed_by_user_id=user_id,
                         published_at=cutoff + timedelta(days=1),
-                        state_changed_at=cutoff + timedelta(days=1),
+                        # Simulate an imported publication whose first visibility
+                        # evidence was captured later than publication.
+                        state_changed_at=cutoff + timedelta(days=2),
                     ),
                     RecipeVersionPublication(
                         recipe_version_id=future_adaptation_id,
@@ -632,9 +762,9 @@ def test_export_reads_occurrence_preserving_structured_measures_from_migrated_po
                         occurred_at=created_at + timedelta(hours=12),
                     ),
                     PreferenceEvent(
-                        id=deleted_view_id,
+                        id=suspended_view_id,
                         action_id=uuid4(),
-                        user_id=deleted_user_id,
+                        user_id=suspended_user_id,
                         recipe_version_id=recipe_id,
                         event_type="view",
                         saved_value=None,
@@ -709,7 +839,7 @@ def test_export_reads_occurrence_preserving_structured_measures_from_migrated_po
 
             def exported_event_ids() -> set[UUID]:
                 session.flush()
-                _, rows = _extract_from_connection(connection, cutoff=cutoff)
+                _, rows, _ = _extract_from_connection(connection, cutoff=cutoff)
                 return {row.id for row in rows}
 
             # Personalization alone and missing settings both deny contribution.
@@ -721,32 +851,36 @@ def test_export_reads_occurrence_preserving_structured_measures_from_migrated_po
             settings.contribution_since = created_at
             first_contributor = exported_event_ids()
             assert included_view_id in first_contributor
-            assert deleted_view_id not in first_contributor
+            assert suspended_view_id not in first_contributor
 
             # A contributor can independently leave personalization disabled.
             session.add(
                 RecommendationSettings(
-                    user_id=deleted_user_id, contribute=True, contribution_since=created_at
+                    user_id=suspended_user_id, contribute=True, contribution_since=created_at
                 )
             )
-            assert deleted_view_id in exported_event_ids()
+            assert suspended_view_id in exported_event_ids()
 
-            tombstone_member_from_durable_deletion_evidence(
-                session,
-                user_id=deleted_user_id,
-                deleted_at=cutoff,
-            )
+            suspended = session.get(User, suspended_user_id)
+            assert suspended is not None
+            suspended.status = USER_STATUS_SUSPENDED
             session.flush()
 
-            recipes, events = _extract_from_connection(connection, cutoff=cutoff)
-            snapshot = create_snapshot(
-                dataset_id=f"rcp-53g-export-{unique_token}",
-                cutoff=cutoff,
-                limitations=("Integration fixture only.",),
-                recipes=recipes,
-                events=events,
-                schema_version=SNAPSHOT_SCHEMA_VERSION,
-            )
+            def snapshot_at(boundary: datetime) -> EvaluationSnapshot:
+                recipes, events, eligibility = _extract_from_connection(connection, cutoff=boundary)
+                return create_snapshot(
+                    dataset_id=f"rcp-43c-export-{unique_token}",
+                    cutoff=boundary,
+                    limitations=("Integration fixture only.",),
+                    recipes=recipes,
+                    events=events,
+                    schema_version=V4_SNAPSHOT_SCHEMA_VERSION,
+                    eligibility_policy_version=ELIGIBILITY_POLICY_VERSION,
+                    eligibility=eligibility,
+                )
+
+            snapshot = snapshot_at(cutoff)
+            assert snapshot_to_json(snapshot) == snapshot_to_json(snapshot_at(cutoff))
             exported_recipe = next(recipe for recipe in snapshot.recipes if recipe.id == recipe_id)
             exported_revision = next(
                 recipe for recipe in snapshot.recipes if recipe.id == revision_id
@@ -762,7 +896,20 @@ def test_export_reads_occurrence_preserving_structured_measures_from_migrated_po
             )
             measures = exported_recipe.ingredient_measures
 
-            assert snapshot.schema_version == SNAPSHOT_SCHEMA_VERSION
+            assert snapshot.schema_version == V4_SNAPSHOT_SCHEMA_VERSION
+            assert set(snapshot.eligibility) == {
+                SnapshotEligibility(revision_id, stable_recipe_id, lineage_id, True),
+                SnapshotEligibility(adaptation_id, adaptation_recipe_id, lineage_id, True),
+                SnapshotEligibility(withdrawn_id, withdrawn_recipe_id, lineage_id, False),
+                SnapshotEligibility(
+                    restored_after_cutoff_id, restored_after_cutoff_recipe_id, lineage_id, False
+                ),
+            }
+            encoded = snapshot_to_json(snapshot)
+            assert "withdrawn adaptation" not in encoded
+            assert "restored adaptation" not in encoded
+            assert "Never export instruction prose." not in encoded
+            assert "a" * 64 not in encoded
             assert {recipe.id for recipe in snapshot.recipes} == {
                 recipe_id,
                 revision_id,
@@ -771,6 +918,10 @@ def test_export_reads_occurrence_preserving_structured_measures_from_migrated_po
                 future_adaptation_id,
             }
             assert exported_recipe.recipe_id == stable_recipe_id
+            assert exported_recipe.lineage_id == lineage_id
+            assert exported_recipe.category_ids == (category_id,)
+            assert exported_recipe.action_type_ids == (action_type_id,)
+            assert not exported_revision.category_ids and not exported_revision.action_type_ids
             assert exported_recipe.relation_kind == "original"
             assert exported_recipe.base_recipe_version_id is None
             assert exported_revision.recipe_id == stable_recipe_id
@@ -808,7 +959,7 @@ def test_export_reads_occurrence_preserving_structured_measures_from_migrated_po
                 included_fork_id,
                 post_cutoff_fork_id,
             }
-            assert deleted_view_id not in {event.id for event in snapshot.events}
+            assert suspended_view_id not in {event.id for event in snapshot.events}
             assert {event.id for event in split_snapshot(snapshot).holdout_events} == {
                 post_cutoff_view_id,
                 post_cutoff_fork_id,
@@ -818,6 +969,37 @@ def test_export_reads_occurrence_preserving_structured_measures_from_migrated_po
                 revision_id,
                 adaptation_id,
             }
+
+            # Publication and audit transitions exactly at the cutoff stay out of training.
+            def selected_at(boundary: datetime) -> SnapshotEligibility:
+                return next(
+                    row
+                    for row in snapshot_at(boundary).eligibility
+                    if row.recipe_id == stable_recipe_id
+                )
+
+            assert selected_at(cutoff + timedelta(days=1)).recipe_version_id == revision_id
+            unknown = selected_at(cutoff + timedelta(days=2))
+            assert unknown == SnapshotEligibility(
+                future_revision_id, stable_recipe_id, lineage_id, False
+            )
+            assert selected_at(cutoff + timedelta(days=2, seconds=1)).recommendable
+
+            # A now-hidden current edition retains only opaque identity. Its readable
+            # predecessors remain available as sources, never as replacement candidates.
+            newest = session.get(RecipeVersionPublication, future_revision_id)
+            assert newest is not None
+            newest.state = "moderation_hidden"
+            newest.moderation_hidden_at = cutoff + timedelta(days=3)
+            newest.state_changed_at = newest.moderation_hidden_at
+            session.flush()
+            hidden = snapshot_at(cutoff + timedelta(days=4))
+            assert selected_at(cutoff + timedelta(days=4)) == unknown
+            assert revision_id in {recipe.id for recipe in hidden.recipes}
+            assert "future update" not in snapshot_to_json(hidden)
+            assert f"{6:064x}" not in snapshot_to_json(hidden)
+            # Current restrictions also override a historically readable edition.
+            assert selected_at(cutoff + timedelta(days=2, seconds=1)) == unknown
 
             # A new opt-in includes the boundary event, never the old window.
             settings.contribute = False

@@ -15,6 +15,7 @@ use that same scorer as their reference and deploy no models.
 | Area | Current result | What it means |
 | --- | --- | --- |
 | Recommendation comparison | `baseline-v1` and `content-v1` run on the committed synthetic fixture | The split, metrics, and deterministic comparison work; this is not evidence of real-user lift. |
+| Retrieval replay | Snapshot v4 records which edition was eligible at the cutoff | The same fictional profiles test full ranking and bounded retrieval. A withheld current edition rules out the entire recipe. |
 | Collaborative readiness | The fixed 64-profile simulated cohort passes the structural gate | The cohort can exercise `collaborative-v1` and `hybrid-v1`; it says nothing about observed-user readiness or quality. |
 | Hybrid adoption | The fixed cohort retains `content-v1` | Primary-K NDCG lift is `0.001028`, below the `0.010000` policy minimum, and synthetic evidence is independently ineligible for adoption. |
 | Substitution rules | The six-case synthetic benchmark is `engineering_validated` | Direct-edge filtering, ordering, cautions, and reporting match the fixture; taste and safety are not validated. |
@@ -47,6 +48,41 @@ dependency-update contract.
 
 The committed fixtures are synthetic and safe to retain. Generated snapshots
 and reports go under ignored `snapshots/` and `reports/` directories.
+
+### Compare full and bounded retrieval
+
+Run the [v4 replay](docs/evaluation.md#bounded-retrieval-replay) from `ml/`
+without a database. The first command uses a fixed catalog with corrections
+and adaptations. The second adds enough candidates to exceed the serving
+limit. Omit `--output` to print the report.
+
+```powershell
+python -m recipe_lab_evaluation replay --fixture catalog --output reports/catalog.json
+python -m recipe_lab_evaluation replay --fixture stress --output reports/stress.json
+```
+
+Check shortlist recall first. A positive item missing from the shortlist
+cannot reach the final four. At K=1 and K=4, compare the two rankings for
+the exact edition and for the same recipe across revisions. The separate
+eight-version experiment below keeps K=1 and K=3 because each profile has
+only three unseen choices.
+
+The two fixtures use the same four fictional cooks and the same labels.
+The stress case adds 2,048 ginger rice dishes to test what happens when
+many recipes tie for ingredient overlap.
+
+| Catalog | Eligible current recipes | Exact positives shortlisted | Stable positives shortlisted | Full NDCG@4, exact | Bounded NDCG@4, exact |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fixed | 19 | 5 of 5 | 6 of 6 | 0.887663 | 0.887663 |
+| Stress | 2,067 | 3 of 5 | 4 of 6 | 0.887663 | 0.657732 |
+
+For one cook, full scoring puts **Zesty Ginger Rice** first. The bounded
+search drops it before scoring because many equally overlapping dishes
+have higher global scores. This deliberately difficult case shows where
+retrieval can lose a relevant dish. It cannot estimate how often that
+happens for real cooks.
+
+### Run the original comparisons
 
 ```powershell
 # Baseline and content comparison.
@@ -90,18 +126,17 @@ Use `run --collaborative` instead of `--hybrid` for the three-model
 baseline/content/collaborative suite. The two flags are mutually exclusive and
 both require the complete readiness gate to pass before fitting.
 
-## Observed-data warning
+## Synthetic data only
 
-For local PostgreSQL fixtures, only events from each synthetic member's
-current [shared model opt-in window](docs/evaluation.md#snapshot-and-privacy-contract)
-are eligible. The simulated cohort requires no accounts or member activity.
+For a [PostgreSQL snapshot](docs/evaluation.md#snapshot-and-privacy-contract),
+use a separate, disposable database with synthetic demo and system accounts
+only. The exporter refuses sandbox data and any database containing a member
+account, including a deleted one. This rules out the local member shelf
+database even when its sign-ins use invented names. The built-in replay
+fixtures and simulated cohort need no accounts.
 
-The `snapshot` command is a disposable local research tool, not a production
-export path. Do not point it at production or real-member data until Recipe Lab
-has an artifact registry that binds derived data to account deletion and a
-bounded expiry. Delete locally captured observed-data snapshots and their
-reports after the run. See
-[account deletion and retained history](../docs/security.md#account-deletion-and-retained-history).
+Real-member research exports remain disabled pending
+[RCP-57](https://github.com/peterbucci/recipe-lab/issues/258).
 
 ## Verify the workspace
 

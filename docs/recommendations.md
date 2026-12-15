@@ -45,7 +45,7 @@ All three choices default to off. Existing members keep their previous personali
 | --- | --- |
 | **Personalize recipe suggestions** | Uses the member's own history on Home and the research preview. Allows immediate dismissal of a **For you** card. Turning this off clears tracking consent and stops new personal suggestions and dismissals. |
 | **Track recipe displays** | Allows estimated displays on both shelves while personalization and operator collection are enabled. Turning this off stops new records. Dismissals, Undo and restoration still work. |
-| **Help improve suggestions for everyone** | Allows future offline snapshots to use eligible preference events from the current continuous contribution period. Turning it off excludes this member from new snapshots. Rejoining starts a fresh period. This choice does not start training. |
+| **Help improve suggestions for everyone** | Allows eligible activity from the current contribution period to count toward the local aggregate comparison. Rejoining starts a fresh period. The choice starts no training and cannot enable research exports from a member database. |
 
 To test display collection, set `RECOMMENDATION_COLLECTION_ENABLED=1` on the local API, restart it and reload Home. First verify that the personal shelf still works without recording displays. In **For you settings**, enable **Track recipe displays** and save. Visit each shelf, wait for a card to qualify and check the download. Turn tracking off, then confirm that no new displays appear and **Not interested** still works.
 
@@ -105,7 +105,7 @@ The current experiments can work with signals such as:
 - adaptations/forks; and
 - the history available before a fixed evaluation cutoff.
 
-Structured cooking actions, instruction prose, dietary suitability, and substitution relationships are **not** features of the current recommendation models. Adding them would require a new model/snapshot version rather than silently changing an existing model.
+Snapshot v4 includes category and cooking action type IDs for future experiments. The existing rankers still ignore these fields, instruction prose, dietary suitability and substitution relationships.
 
 ## Online baseline: `baseline-v1`
 
@@ -172,7 +172,7 @@ Without usable positive history:
 score = global_score
 ```
 
-Exclusions apply to exact versions in the bounded history. A save or rating stays on its original version. A readable older version can inform similarity, while its revision must qualify on its own merits.
+The member query excludes exact versions touched anywhere in the recorded history, even outside the scoring budget. An explicit dismissal excludes the whole stable recipe. A save or rating stays on its original version. A readable older version can inform similarity, while its revision must qualify on its own merits.
 
 ### Bounded retrieval
 
@@ -287,50 +287,15 @@ That scorecard still does **not** deploy anything. It only records what the offl
 
 ## Evaluation snapshots
 
-Offline evaluation runs from an immutable, versioned JSON snapshot. The PostgreSQL extractor checks current contribution permission and its start time. It excludes display receipts, estimated exposures and dismissals. Revoking permission affects future extractions. Retire earlier affected files and rebuild them before any reuse.
+The [v4 snapshot](../ml/docs/evaluation.md#snapshot-and-privacy-contract) separates **which edition could be recommended** from **which editions can supply features**. At one UTC cutoff it records the current edition, stable recipe and family IDs plus an eligibility flag. The exporter selects the latest edition published before that boundary and then checks visibility. A hidden or withdrawn current edition rules out the entire recipe, even if earlier editions are readable.
 
-The current snapshot format includes:
-
-- a dataset ID;
-- one UTC cutoff;
-- recipe-version IDs and creation times;
-- recipe titles and version numbers;
-- structured ingredient occurrences; and
-- typed view, save, rating, and adaptation events using opaque profile/event IDs.
-
-It deliberately excludes data that the current recommendation experiments do not need, including:
-
-- names;
-- email addresses;
-- IP addresses;
-- user agents;
-- referrers;
-- search text;
-- instruction prose; and
-- structured cooking-action graphs.
-
-Snapshot contents are canonicalized before hashing so equivalent inputs produce the same fingerprint.
+Readable feature rows carry the title, publication history, structured ingredients, and category and action type IDs. An ineligible current edition contributes only opaque IDs and a false flag. Missing visibility evidence or content removed since the cutoff can reduce coverage. Earlier snapshot formats retain their original limitations.
 
 ## Leakage-safe evaluation
 
-The offline protocol uses one fixed cutoff:
+Models receive only features and events from strictly before the cutoff. The evaluator reconstructs saves and ratings from ordered events. A positive interaction with a later edition can inform evaluation but cannot change earlier candidate features.
 
-```text
-before cutoff  → training information
-at/after cutoff → held-out evaluation information
-```
-
-A model receives only:
-
-- recipe versions available before the cutoff;
-- events from before the cutoff; and
-- the candidate IDs it is allowed to rank.
-
-It cannot inspect held-out relevance labels.
-
-Candidates are the complete available catalog minus exact recipe versions already interacted with during training. The evaluator does not use negative sampling.
-
-This matters because present-day save or rating rows cannot tell the evaluator what the member's state was at an older cutoff. Historical state is reconstructed from the append-only interaction events instead.
+For v4, each profile starts with the eligible current editions. The evaluator removes every exact version touched before the cutoff, including both ends of an adaptation. The remaining list is shared across rankers. The evaluator uses no negative sampling.
 
 ## Relevance
 
@@ -340,9 +305,9 @@ A held-out recipe version is treated as relevant when the held-out behavior incl
 - final rating is at least four; or
 - the member adapts that version.
 
-Views provide training context but are not positive evaluation labels.
+Views provide context only. Unobserved recipes are not known dislikes.
 
-Unobserved recipes are not treated as known dislikes.
+The [retrieval replay](../ml/docs/evaluation.md#bounded-retrieval-replay) measures exact editions and stable recipes separately. A cook who saves tomorrow's correction can give today's eligible edition credit in the stable-recipe comparison only. An adaptation with a different recipe ID earns no credit just for belonging to the same family.
 
 ## Metrics
 
@@ -411,6 +376,15 @@ or run the complete hybrid comparison with:
 
 Collaborative and hybrid runs first apply the collaborative-readiness gate.
 
+To compare full-catalog ranking with bounded retrieval on fictional cooks, run these commands from `ml/` after [setup](../ml/README.md#set-up).
+
+```powershell
+python -m recipe_lab_evaluation replay --fixture catalog
+python -m recipe_lab_evaluation replay --fixture stress
+```
+
+Check shortlist recall separately from final ranking at K=1 and K=4. Both rankings use the same history budget. The stress fixture exceeds the serving limit, so it can reveal relevant items lost before ranking. The replay excludes private dismissals and the Home explanation filter.
+
 The evaluator also exposes a lower-level Python API for focused model tests, but qualifying comparisons should use the shared split and metric implementation rather than custom one-off evaluations.
 
 See [Testing](testing.md) for how the ML suite is verified in the repository.
@@ -435,13 +409,9 @@ Account deletion removes the member's source interaction data under the account-
 
 ### Offline
 
-Durable research fixtures committed to the repository are synthetic.
+Use only synthetic research fixtures. The PostgreSQL exporter rejects sandbox data and databases with any member accounts, including deletion tombstones and the local shelf's test members. For a disposable demo database, it includes only active demo profiles' events within their current shared-model contribution window. It excludes display receipts, estimated exposures and dismissals.
 
-Real-member evaluation snapshots and reports require stronger lifecycle controls because deleting the source database rows would not automatically delete copies in research artifacts.
-
-Until an approved artifact lifecycle can bind derived files to deletion and expiry rules, observed-member snapshots are treated as disposable research data rather than durable project artifacts.
-
-Do not commit real-member snapshots or generated reports to the repository.
+Real-member research exports remain disabled until [RCP-57](https://github.com/peterbucci/recipe-lab/issues/258) can enforce deletion and expiry for derived files. The account's own **Download my data** action and the local aggregate comparison are separate operations.
 
 ## What the results do and do not mean
 

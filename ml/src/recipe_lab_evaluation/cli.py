@@ -17,10 +17,13 @@ from .duplicate_evaluation import (
     duplicate_evaluation_report_to_json,
     evaluate_duplicate_candidates,
 )
+from .eligibility_fixtures import eligibility_fixture
 from .models import CollaborativeV1Model, ContentBasedV1Model, HybridV1Model
 from .protocol import EvaluationModel
 from .readiness import assess_readiness, readiness_report_to_json
+from .replay import replay_report
 from .report import report_to_json
+from .reporting import serialize_report_document
 from .runner import DEFAULT_KS, DEFAULT_SEED, EvaluationConfig, EvaluationError, evaluate
 from .simulator import (
     CohortSimulationConfig,
@@ -100,7 +103,7 @@ def _parser() -> argparse.ArgumentParser:
 
     snapshot = subparsers.add_parser(
         "snapshot",
-        help="export the evaluation dataset from PostgreSQL",
+        help="export a v4 snapshot from a synthetic PostgreSQL database without member accounts",
     )
     snapshot.add_argument("--database-url", required=True, type=_non_blank)
     snapshot.add_argument("--dataset-id", required=True, type=_non_blank)
@@ -113,6 +116,14 @@ def _parser() -> argparse.ArgumentParser:
         help="known dataset limitation; repeat for additional limitations",
     )
     snapshot.add_argument("--output", required=True, type=Path)
+
+    replay = subparsers.add_parser(
+        "replay", help="compare full and bounded retrieval at K=1 and K=4 on snapshot v4"
+    )
+    source = replay.add_mutually_exclusive_group(required=True)
+    source.add_argument("--fixture", choices=("catalog", "stress"))
+    source.add_argument("--snapshot", type=Path)
+    replay.add_argument("--output", type=Path, help="write the report here instead of stdout")
 
     simulate = subparsers.add_parser(
         "simulate",
@@ -269,6 +280,31 @@ def _snapshot_command(arguments: argparse.Namespace) -> int:
         return 1
     except OSError:
         print("error: could not write the snapshot output", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _replay_command(arguments: argparse.Namespace) -> int:
+    source, output = arguments.snapshot, arguments.output
+    if source is not None and output is not None and _same_path(source, output):
+        print("error: replay output must not overwrite the snapshot", file=sys.stderr)
+        return 2
+    try:
+        snapshot = (
+            load_snapshot(source)
+            if source is not None
+            else eligibility_fixture(stress=arguments.fixture == "stress")
+        )
+        content = serialize_report_document(replay_report(snapshot))
+        if output is None:
+            _write_stdout(content)
+        else:
+            _atomic_write(output, content)
+    except SnapshotValidationError as error:
+        print(f"error: invalid replay snapshot: {error}", file=sys.stderr)
+        return 2
+    except OSError:
+        print("error: could not read the snapshot or write the replay report", file=sys.stderr)
         return 1
     return 0
 
@@ -456,6 +492,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = _parser().parse_args(argv)
     if arguments.command == "snapshot":
         return _snapshot_command(arguments)
+    if arguments.command == "replay":
+        return _replay_command(arguments)
     if arguments.command == "simulate":
         return _simulate_command(arguments)
     if arguments.command == "readiness":

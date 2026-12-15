@@ -20,7 +20,8 @@ Model formulas are documented in [Models and deterministic scorers](models.md).
 
 | Command | Input | Result |
 | --- | --- | --- |
-| `snapshot` | Intentionally selected PostgreSQL database | Privacy-minimized, point-in-time recommendation snapshot |
+| `snapshot` | Isolated synthetic PostgreSQL database | Snapshot v4 with separate eligibility and feature rows |
+| `replay` | Fixed fictional catalog, stress fixture or v4 snapshot | Full and bounded rankings at K=1 and K=4, plus shortlist recall |
 | `simulate` | Event-free catalog snapshot | Deterministic synthetic preference cohort |
 | `readiness` | Recommendation snapshot | Aggregate collaborative-support gate |
 | `run` | Recommendation snapshot | Fixed-cutoff ranking comparison |
@@ -32,53 +33,75 @@ snapshot, temporal split, relevance labels, and hybrid-adoption policy.
 
 ## Snapshot and privacy contract
 
-The governed PostgreSQL exporter writes
-`recipe-lab-evaluation-snapshot-v3` inside one repeatable-read transaction. It
-records:
+The PostgreSQL exporter writes `recipe-lab-evaluation-snapshot-v4` from one
+repeatable-read transaction. Each file declares a dataset ID, UTC cutoff,
+limitations and `eligibility_policy_version` set to `current-at-cutoff-v1`.
+The parser validates the three collections together before computing the
+canonical SHA-256 digest.
 
-- a dataset ID, one explicit UTC cutoff, and stated limitations;
-- opaque stable-recipe and exact-version IDs, edition and direct-base identity,
-  derived original/adaptation/revision topology, optional weak author-declared
-  revision reason, creation/publication time, title, and structural-fingerprint
-  version/digest metadata;
-- occurrence-preserving canonical ingredient identity with
-  exact/range/qualitative measure shape, decimal bounds, curated unit identity,
-  and optional reviewed package identity; and
-- typed view, save, rating, and fork events with opaque event/profile IDs.
+| Collection | Contents | Role |
+| --- | --- | --- |
+| `eligibility` | One `recipe_version_id`, `recipe_id`, `lineage_id` and `recommendable` flag per stable recipe published before the cutoff | Identifies the edition current at that boundary, including editions whose content must be withheld |
+| `recipes` | Readable feature rows keyed by exact version `id` | Supplies history, scoreable editions and later context for labels |
+| `events` | Views, saves, ratings and forks with timestamps and opaque event, profile and exact-version IDs | Reconstructs the available interaction history and holdout labels |
 
-In a local synthetic run, PostgreSQL includes preference events only for
-active members who opted into shared model improvement. The query uses
-the start of the current opt-in window. Turning contribution off excludes
-all of that member's events from subsequent snapshots. Turning it back on
-starts a new window. Personalization alone never authorizes contribution.
-The query reads no display receipts, exposure records, or dismissals.
-These rules apply to both training and holdout events.
+### Which edition can be ranked
 
-Only currently published versions are exported. A version published by the
-cutoff must also have been published under its latest audited visibility at
-that boundary. Later versions may remain as referential or holdout context but
-cannot enter the frozen training catalog. Fork events remain adaptation signals
-only when the exact child is an eligible adaptation of the exact source;
-same-recipe revisions are never recast as forks.
+For each stable recipe, the exporter first selects the highest edition number
+published strictly before the cutoff. **Only then does it check visibility.**
+The last audit entry before the cutoff and the publication state at export
+must both say published. Missing audit history or a subsequent withdrawal
+can therefore reduce historical coverage. The file records this limitation.
+A present-day pointer cannot reconstruct missing evidence.
 
-The export omits names, email addresses, IP addresses, user agents, referrers,
-search text, request fingerprints, canonical fingerprint payloads, instruction
-prose, cooking-action graphs, and free-form event context. Authored ingredient
-display text is also omitted. Opaque IDs are retained only where needed to
-reconstruct event state and exact-version topology.
+Suppose edition 1 is readable, edition 2 is hidden at the cutoff, and
+edition 3 appears tomorrow. The eligibility row identifies edition 2 with
+`recommendable: false`. It contains no title, ingredients or reason. Edition
+1 can still inform a cook's history, but the recipe has no candidate. A
+readable edition 3 can supply a later label only. Even if edition 2 becomes
+readable again tomorrow, it was hidden at the cutoff.
 
-The reader still accepts snapshot v1 and v2 for historical runs. Legacy IDs do
-not become fabricated measures, and old files are never reinterpreted as v3.
-Creating a structured snapshot from ID-only legacy recipes is refused with a
-recapture instruction.
+A true row requires matching pre-cutoff features. A false row forbids
+features for that exact edition. Duplicate current rows, missing eligibility
+for pre-cutoff features, conflicting lineages and promotion of an older
+edition over a known newer one all fail validation. The parser checks known
+parents without reconstructing erased content.
 
-Local snapshots and generated reports are ignored by Git, but ignored does not
-mean retained indefinitely. The `snapshot` command is a disposable local tool,
-not a production export path. Capturing production or real-member data is
-prohibited until an artifact registry can bind every derived artifact to
-account deletion and bounded expiry. Delete local observed-data snapshots and
-reports after use; only deliberately synthetic fixtures may be committed. See
-[account deletion and retained history](../../docs/security.md#account-deletion-and-retained-history).
+Feature rows preserve v3's title, timestamps, version and edition numbers,
+stable recipe, direct base, relation, optional declared change reason,
+structural fingerprint versions and digests, and ordered ingredient
+occurrences with typed measures, decimal bounds, unit and package IDs.
+V4 adds family identity (`lineage_id`) and sets of governed recipe category
+and cooking action type IDs (`category_ids` and `action_type_ids`). Existing
+v1 rankers keep their original features. The exporter omits instruction
+prose, action graphs, ingredient display text and fingerprint payloads.
+
+### Permitted data
+
+Use a disposable database populated solely with synthetic demo and system
+accounts. The exporter rejects a sandbox generation or any member account,
+including a deletion tombstone, before reading recipe content. A contribution
+setting cannot override this restriction. Real-member exports remain disabled
+pending [RCP-57](https://github.com/peterbucci/recipe-lab/issues/258), which
+must bind retained artifacts to [account deletion](../../docs/security.md#account-deletion-and-retained-history)
+and bounded expiry.
+
+Only active demo accounts with shared-model contribution enabled can supply
+training or holdout events. Events must fall within the current continuous
+opt-in period. A fork requires an exportable adaptation of the exact source.
+Revisions never count as forks. No display receipts, estimated exposures,
+dismissals, contact details, request metadata or free-form event context
+enter the file. Keep generated snapshots and reports out of Git and remove
+them after use.
+
+### Legacy inputs
+
+The reader preserves v1 ingredient IDs, v2 structured measures and v3
+publication and topology metadata under their original contracts. Legacy
+snapshots lack authoritative cutoff eligibility. Their original comparisons
+remain reproducible, but `replay` requires v4. Recapture the source to obtain
+missing fields. The evaluator never invents measures or infers a current
+edition from the last readable row.
 
 Snapshot JSON is limited to 512 MiB, 32 nesting levels, and 16 million nodes.
 Substitution and duplicate benchmarks are each limited to 32 MiB, 32 levels,
@@ -87,15 +110,16 @@ validation.
 
 ## Leakage-safe temporal split
 
-The recommendation protocol is `fixed-cutoff-full-catalog-v1`:
+The `run` command uses `fixed-cutoff-full-catalog-v1`.
 
-1. A recipe must have `created_at < cutoff`; snapshots carrying publication
+1. A recipe must have `created_at < cutoff`. Snapshots carrying publication
    time also require `published_at < cutoff`.
 2. Events with `occurred_at < cutoff` are training data.
 3. Events with `occurred_at >= cutoff` are holdout labels or context.
 4. Models receive only the available catalog and training events.
-5. A profile's candidate set is every available exact version minus every
-   exact version it touched before the cutoff, including both sides of a fork.
+5. In v4, candidates start with the recommendable current editions. Legacy
+   snapshots start with all available versions. Remove every exact version
+   the profile touched before the cutoff, including both sides of a fork.
 6. There is no negative sampling.
 
 The inequalities are strict. A recipe or event exactly at the cutoff stays out
@@ -104,14 +128,78 @@ latest save/rating state when timestamps tie.
 
 ### Relevance
 
-Relevance is binary at the exact-version level. A held-out version is relevant
+The original comparison uses binary exact-version relevance. A held-out version is relevant
 when its final held-out save state is true, its final held-out rating is at
-least four, or a fork names it as the source. Views are context rather than
-positive labels; save false and ratings below four do not create relevance.
+least four, or a fork names it as the source. A view alone, a removed save
+or a rating below four cannot create a positive label.
 
 Repeated signals collapse to one profile/version label. Labels unavailable at
 the cutoff or already used in training are filtered and counted instead of
 silently becoming misses. Unobserved versions are not asserted to be negative.
+
+## Bounded retrieval replay
+
+From the [configured research workspace](../README.md#set-up), choose one
+input per command. The first two commands require no database. The third uses
+an existing synthetic v4 snapshot.
+
+```powershell
+python -m recipe_lab_evaluation replay --fixture catalog
+python -m recipe_lab_evaluation replay --fixture stress
+python -m recipe_lab_evaluation replay --snapshot snapshots/demo-v4.json --output reports/demo-v4.json
+```
+
+The fixed catalog includes corrections, adaptations, several families,
+unpopular dishes, sparse and conflicting histories, and missing visibility
+evidence. Each profile has more than four eligible unseen choices. The
+stress fixture adds enough candidates to exceed the default retrieval
+budget. Both use the same cutoff and deterministic profile definitions.
+
+For each profile, full scoring and bounded retrieval start from the same
+eligible unseen IDs. Both use the same bounded history, the
+[production baseline scorer](models.md#baseline-v1) and normalization over
+that complete pool. The replay freezes
+`baseline-v1-shortlist-v1` at the default serving bounds.
+
+1. Reserve 50 of the 2,000 version slots for candidates. The smaller of the
+   profile record limit (5,000) and remaining slots (1,950) sets the effective
+   history cap. Prefer active saves, high ratings, distinct adaptations and
+   then distinct views. Both ends of an adaptation can supply a source.
+   Deduplicate source IDs and keep at most 1,950.
+2. Subtract those source IDs from 2,000. If the eligible pool fits, keep
+   every candidate. Otherwise reserve up to half the candidate slots for
+   versions with the most distinct ingredients shared with the sources.
+   Break overlap ties by global score. Fill remaining slots in global score
+   order, skipping duplicates.
+3. Break retrieval ties by trimmed lowercase title, trimmed original title,
+   version number and UUID. The synthetic comparison uses deterministic text
+   ordering. A database with a different collation can break ties differently.
+   Apply the same final baseline tie rules to both rankings.
+
+**Shortlist recall** divides the total eligible positive labels retrieved
+across profiles by all eligible positive labels. It is independent of K.
+At K=1 and K=4, compare precision, recall, NDCG and coverage against the
+full unseen population, so a relevant item lost in retrieval remains a
+miss. Each relevance target reports its own eligible profile count.
+
+| Target | Which candidate earns credit for a positive holdout event? |
+| --- | --- |
+| Exact edition | Only that exact version, if eligible and unseen at cutoff |
+| Stable recipe | The eligible unseen edition of the same `recipe_id` at cutoff, even when the event concerns a later correction |
+
+A shared lineage alone never earns credit. At most one edition of a stable
+recipe can compete. The baseline applies no quota across distinct adaptations
+in one family. This replay measures retrieval before the member shelf's
+explanation and staple filters. It excludes private dismissal history and
+cannot reproduce a particular member's Home page.
+
+The `recipe-lab-retrieval-replay-report-v1` run ID hashes the canonical
+provenance document. It includes the snapshot schema and digest, UTC cutoff,
+eligibility policy, `current-edition-retrieval-replay-v1` protocol, model
+version, weights, caps, K values and tie rules. The aggregate report
+omits recipe titles, raw IDs and input limitation prose. An empty target
+has null metrics. With no eligible positives for either target the report
+status is `insufficient_data`.
 
 ## Recommendation metrics
 
@@ -208,6 +296,10 @@ versions and no events. The simulator refuses catalogs that already contain
 events. Its defaults create 64 opaque profiles, five distinct training items
 and two unseen holdout items per profile, a view plus save or rating for every
 selected item, a 28-day training window, and a seven-day holdout window.
+
+Five training items leave three unseen choices, so the original hybrid
+benchmark keeps K=1 and K=3. With a v4 catalog, simulation preserves
+eligibility and generates events only for recommendable current editions.
 
 The result contains 640 training events, 256 holdout events, 320 distinct
 training pairs, and 128 eligible relevant holdout items. Exposure is balanced
@@ -308,7 +400,7 @@ split/filter counts, model versions and parameter hashes, metrics, baseline
 deltas, warnings, limitations, aggregate collaborative artifact metadata, and
 the optional hybrid decision.
 
-Readiness, recommendation, substitution, and duplicate reports use the same
+Readiness, recommendation, replay, substitution, and duplicate reports use the same
 sorted, newline-terminated canonical JSON envelope. Wall-clock generation time,
 durations, host paths, and raw event/profile identifiers are excluded. With
 equivalent normalized inputs, configuration, and code versions, report bytes
@@ -336,8 +428,9 @@ not fail strict mode.
   account-level profile.
 - Persistent local browser/developer activity can contaminate a database; use
   an intentionally selected source and immutable snapshot.
-- No recommendation-impression or randomized-exposure log exists. Unseen items
-  are not reliable negatives, and results are not causal estimates.
+- The snapshots exclude the local pilot's estimated displays. There is no
+  randomized exposure evidence, so missing interactions cannot establish
+  dislikes or causal effects.
 - Mutable current save/rating tables cannot reconstruct historical state;
   append-only events begin only after their feature introduction.
 - Exact-version relevance does not measure lineage quality, substitution

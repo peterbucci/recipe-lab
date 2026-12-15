@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
-from .dataset import EvaluationSnapshot, SnapshotEvent, SnapshotRecipe
+from .dataset import V4_SNAPSHOT_SCHEMA_VERSION, EvaluationSnapshot, SnapshotEvent, SnapshotRecipe
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,9 +75,16 @@ def _holdout_relevance(events: tuple[SnapshotEvent, ...]) -> dict[UUID, set[UUID
     return by_user
 
 
-def split_snapshot(snapshot: EvaluationSnapshot) -> EvaluationSplit:
+def split_snapshot(
+    snapshot: EvaluationSnapshot,
+    *,
+    relevance: Literal["exact_edition", "stable_recipe"] = "exact_edition",
+) -> EvaluationSplit:
     """Build one strict temporal split without exposing holdout data to models."""
 
+    governed = snapshot.schema_version == V4_SNAPSHOT_SCHEMA_VERSION
+    if relevance == "stable_recipe" and not governed:
+        raise ValueError("stable recipe relevance requires snapshot v4")
     ordered_recipes = tuple(sorted(snapshot.recipes, key=lambda recipe: recipe.id.int))
     ordered_events = tuple(
         sorted(snapshot.events, key=lambda event: (event.occurred_at, event.id.int))
@@ -88,6 +96,12 @@ def split_snapshot(snapshot: EvaluationSnapshot) -> EvaluationSplit:
         and (recipe.published_at is None or recipe.published_at < snapshot.cutoff)
     )
     available_ids = frozenset(recipe.id for recipe in available_recipes)
+    # Public history may inform the profile, but only an explicitly eligible current
+    # edition can be offered. Never reconstruct currentness from the surviving rows.
+    if governed:
+        available_ids = available_ids.intersection(
+            row.recipe_version_id for row in snapshot.eligibility if row.recommendable
+        )
     training_events = tuple(
         event for event in ordered_events if event.occurred_at < snapshot.cutoff
     )
@@ -96,6 +110,19 @@ def split_snapshot(snapshot: EvaluationSnapshot) -> EvaluationSplit:
     )
     interactions_by_user = _training_interactions(training_events)
     relevance_by_user = _holdout_relevance(holdout_events)
+    if relevance == "stable_recipe":
+        # Project *labels* only. A later correction can credit the cutoff edition
+        # of the same recipe, never its parent, sibling or an unrelated adaptation.
+        stable_by_version = {
+            recipe.id: recipe.recipe_id
+            for recipe in ordered_recipes
+            if recipe.recipe_id is not None
+        }
+        current_by_recipe = {
+            row.recipe_id: row.recipe_version_id
+            for row in snapshot.eligibility
+            if row.recipe_version_id in available_ids
+        }
 
     cases: list[UserEvaluationCase] = []
     raw_relevant_items = 0
@@ -103,10 +130,18 @@ def split_snapshot(snapshot: EvaluationSnapshot) -> EvaluationSplit:
     filtered_unavailable = 0
     for user_id in sorted(relevance_by_user, key=lambda value: value.int):
         raw_relevance = relevance_by_user[user_id]
-        raw_relevant_items += len(raw_relevance)
+        if relevance == "stable_recipe":
+            stable_labels = {stable_by_version[version] for version in raw_relevance}
+            available_relevance = {
+                current_by_recipe[recipe] for recipe in stable_labels if recipe in current_by_recipe
+            }
+            label_count = len(stable_labels)
+        else:
+            available_relevance = raw_relevance & available_ids
+            label_count = len(raw_relevance)
+        raw_relevant_items += label_count
         interacted = interactions_by_user.get(user_id, set())
-        filtered_unavailable += len(raw_relevance - available_ids)
-        available_relevance = raw_relevance & available_ids
+        filtered_unavailable += label_count - len(available_relevance)
         filtered_already_interacted += len(available_relevance & interacted)
         relevant = frozenset(available_relevance - interacted)
         candidate_ids = tuple(sorted(available_ids - interacted, key=lambda value: value.int))
@@ -120,7 +155,7 @@ def split_snapshot(snapshot: EvaluationSnapshot) -> EvaluationSplit:
             )
 
     counts = EvaluationSplitCounts(
-        available_recipes=len(available_recipes),
+        available_recipes=len(available_ids),
         training_events=len(training_events),
         holdout_events=len(holdout_events),
         raw_relevant_items=raw_relevant_items,
