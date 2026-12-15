@@ -27,7 +27,7 @@ TOOL_VERSION = "1.2.0"
 SCANNER_NAME = "recipe-lab-source-secret-scan"
 SCANNER_VERSION = "2"
 MANIFEST_SCHEMA_VERSION = 1
-POLICY_VERSION = 8
+POLICY_VERSION = 9
 FIXED_ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 MAX_REPORTED_FINDINGS = 20
 
@@ -49,6 +49,7 @@ class PackagingPolicy:
     allowed_root_files: frozenset[str]
     allowed_extensions: frozenset[str]
     allowed_special_basenames: frozenset[str]
+    allowed_text_paths: frozenset[str]
     reviewed_opaque_git_objects: tuple[tuple[str, str], ...]
 
 
@@ -103,6 +104,15 @@ EXPORT_POLICY = PackagingPolicy(
             "Dockerfile",
             "recipe-lab-portfolio-sandbox.service",
             "sandbox.env.example",
+        }
+    ),
+    # Only these comparison documents and assets qualify for text scanning
+    # without allowing arbitrary HTML or SVG files elsewhere in the tree.
+    allowed_text_paths=frozenset(
+        {
+            "docs/recommenders.html",
+            "ml/src/recipe_lab_evaluation/comparison_assets/template.html",
+            "ml/src/recipe_lab_evaluation/comparison_assets/dishes.svg",
         }
     ),
     # Opaque files cannot receive a meaningful text secret scan. Keep their Git
@@ -860,6 +870,7 @@ def _validate_source_path(path: str, policy: PackagingPolicy) -> str:
         raise PackagingError(f"Sensitive or generated file is not exportable: {path!r}.")
     if (
         not reviewed_root_file
+        and path not in policy.allowed_text_paths
         and basename not in policy.allowed_special_basenames
         and suffix not in policy.allowed_extensions
     ):
@@ -1304,6 +1315,7 @@ def _manifest(
         "allowed_extensions": sorted(policy.allowed_extensions),
         "allowed_root_files": sorted(policy.allowed_root_files),
         "allowed_special_basenames": sorted(policy.allowed_special_basenames),
+        "allowed_text_paths": sorted(policy.allowed_text_paths),
         "allowed_top_level_directories": sorted(policy.allowed_top_level_directories),
         "bidirectional_controls": sorted(ord(character) for character in BIDI_CONTROLS),
         "denied_components": sorted(DENIED_COMPONENTS),

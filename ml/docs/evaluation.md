@@ -22,6 +22,7 @@ Model formulas are documented in [Models and deterministic scorers](models.md).
 | --- | --- | --- |
 | `snapshot` | Isolated synthetic PostgreSQL database | Snapshot v4 with separate eligibility and feature rows |
 | `replay` | Fixed fictional catalog, stress fixture or v4 snapshot | Full and bounded rankings at K=1 and K=4, plus shortlist recall |
+| `compare` | Fixed fictional v4 catalog and three example cooks | [Standalone four-model comparison](../../docs/recommenders.html) with exact ranks, reasons and later saves |
 | `content-study` | Three fixed fictional v4 cohorts | Validation comparisons and a later holdout with family diversity and explanation coverage |
 | `simulate` | Event-free catalog snapshot | Deterministic synthetic preference cohort |
 | `readiness` | Recommendation snapshot | Aggregate collaborative-support gate |
@@ -140,6 +141,47 @@ or a rating below four cannot create a positive label.
 Repeated signals collapse to one profile/version label. Labels unavailable at
 the cutoff or already used in training are filtered and counted instead of
 silently becoming misses. Unobserved versions are not asserted to be negative.
+
+## Fictional cook comparison
+
+The [timeline](../../docs/recommenders.html) uses a separate
+[48-recipe catalog](../src/recipe_lab_evaluation/comparison_fixture.py).
+The eight-version regression fixture stays intact. Seed 331 generates 96
+background cooks. Each of three fictional cooks has an independent story
+with seven saves, one five-star rating and a final save after the cutoff
+of September 1, 2026 at 00:00 UTC. The full snapshot must pass all 11
+collaborative readiness checks.
+
+Each replay starts with the same background activity. Only the selected
+cook's actions through the displayed step enter training. The other two
+stories never influence the ranking. At each step, all four v1 models
+rank the same unseen dishes. The pool shrinks from 48 to 40 as the cook
+saves or rates recipes. The example uses the offline baseline before the
+member shelf's personal explanation filter. The separate `content-v2`
+experiment plays no part in these results.
+
+Arrows compare a recipe's full rank with its rank at the preceding step
+in the same model, including moves from outside the top four. Selecting a
+card compares ranks across models. Collaborative follows Content until
+step five, when each cook has sufficient overlap with other profiles.
+Hybrid can use different evidence for each dish.
+
+**Results** keeps the last lists in place and reveals the final save.
+A list gets one point for each of the eight saves in its top four just
+before the save. The rating informs later rankings and earns no points.
+
+| Fictional cook | Baseline | Content | Collaborative | Hybrid |
+| --- | ---: | ---: | ---: | ---: |
+| Mira | 6 | 6 | 3 | 5 |
+| Theo | 4 | 2 | 2 | 4 |
+| June | 1 | 3 | 1 | 2 |
+
+These scripted outcomes illustrate ranking behavior and cannot establish
+which model works best for real cooks. The [generation command and tests](../README.md#rebuild-the-four-model-comparison)
+reproduce the page and check the ranks against the scorers. The output
+includes the visible lists, rank changes, explanations, scripted actions,
+and reproduction details. The background histories and fitted models
+stay out of the browser.
 
 ## Content study
 
