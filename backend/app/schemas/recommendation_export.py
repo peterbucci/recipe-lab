@@ -28,6 +28,7 @@ class RecommendationExport(BaseModel):
     """One member's private pilot data. Never include a receipt or signing material."""
 
     personalized: bool
+    track_displays: bool
     contribute: bool
     contribution_since: datetime | None
     updated_at: datetime | None

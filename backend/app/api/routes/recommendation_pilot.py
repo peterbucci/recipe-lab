@@ -25,7 +25,8 @@ from app.schemas.recommendations import (
 from app.services.recommendation_pilot import (
     PilotDisabled,
     read_or_update_settings,
-    record_display_or_feedback,
+    record_dismissal,
+    record_display,
     require_current_settings,
     undo_dismissal,
 )
@@ -46,7 +47,7 @@ SettingsRevision = Annotated[
     Header(alias="If-Match", description="Quoted revision from the latest settings response."),
 ]
 DISPLAY_ERRORS: dict[int | str, dict[str, object]] = {
-    409: {"model": ErrorResponse, "description": "Invalid, stale or unacknowledged display."},
+    409: {"model": ErrorResponse, "description": "Invalid or stale recommendation receipt."},
 }
 
 
@@ -90,7 +91,7 @@ def acknowledge_display(
     settings: SettingsDependency,
 ) -> Response:
     actor = lock_active_member_actor(session, authenticated)
-    record_display_or_feedback(session, actor, settings.research, display)
+    record_display(session, actor, settings.research, display)
     session.commit()
     return Response(status_code=204, headers=private_no_store_headers())
 
@@ -103,7 +104,7 @@ def dismiss_recommendation(
     settings: SettingsDependency,
 ) -> Response:
     actor = lock_active_member_actor(session, authenticated)
-    record_display_or_feedback(session, actor, settings.research, feedback)
+    record_dismissal(session, actor, settings.research, feedback)
     session.commit()
     return Response(status_code=204, headers=private_no_store_headers())
 

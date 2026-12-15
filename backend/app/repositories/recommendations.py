@@ -194,6 +194,7 @@ def _member_has_not_interacted(user_id: UUID) -> tuple[Any, ...]:
     # Dismissing a recipe covers future editions, but not another cook's adaptations.
     dismissed = exists().where(
         RecommendationDismissal.user_id == user_id,
+        RecommendationDismissal.restored_at.is_(None),
         RecommendationDismissal.recipe_id == RecipeEdition.recipe_id,
         RecipeEdition.recipe_version_id == RecipeVersion.id,
     )

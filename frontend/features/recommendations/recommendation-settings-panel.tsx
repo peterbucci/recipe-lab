@@ -37,13 +37,15 @@ export function RecommendationSettingsPanel({ settings, onChange, onClose }: Pan
   const [conflict, setConflict] = useState(false);
   const stale = conflict || revision !== settings.revision;
   const [personalized, setPersonalized] = useState(settings.personalized);
+  const [trackDisplays, setTrackDisplays] = useState(settings.track_displays);
   const [contribute, setContribute] = useState(settings.contribute);
   const [pending, setPending] = useState<"save" | "restore" | "export" | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const active = useRef<AbortController | null>(null);
   const hiddenSummary = useRef<HTMLElement>(null);
-  const dirty = personalized !== settings.personalized || contribute !== settings.contribute;
+  const dirty = personalized !== settings.personalized || trackDisplays !== settings.track_displays ||
+    contribute !== settings.contribute;
   const writing = pending === "save" || pending === "restore";
 
   useEffect(() => () => active.current?.abort(), []);
@@ -58,7 +60,9 @@ export function RecommendationSettingsPanel({ settings, onChange, onClose }: Pan
     setPending(action);
     try {
       if (action === "save") {
-        const result = await updateRecommendationSettings({ personalized, contribute }, revision, signal);
+        const result = await updateRecommendationSettings(
+          { personalized, contribute, track_displays: trackDisplays }, revision, signal,
+        );
         if (signal.aborted) return;
         onChange(result);
         onClose();
@@ -110,7 +114,7 @@ export function RecommendationSettingsPanel({ settings, onChange, onClose }: Pan
           <X size={18} aria-hidden="true" />
         </button>
       </header>
-      <p>This local experiment uses test accounts. Both choices are optional.</p>
+      <p>This local experiment uses test accounts. All choices are optional.</p>
       <form onSubmit={(event) => {
         event.preventDefault();
         if (dirty) void run("save");
@@ -123,16 +127,35 @@ export function RecommendationSettingsPanel({ settings, onChange, onClose }: Pan
               aria-describedby={`${id}-personalized`}
               checked={personalized}
               disabled={stale || !!pending}
-              onChange={(e) => setPersonalized(e.target.checked)}
+              onChange={(e) => {
+                setPersonalized(e.target.checked);
+                if (!e.target.checked) setTrackDisplays(false);
+              }}
             />
             Personalize recipe suggestions
           </label>
           <p id={`${id}-personalized`}>
             Use my saves, ratings, views and adaptations in For you and the research preview.
-            {settings.collection_enabled && (
-              <> While this is on, we keep a 30-day record of which Featured and For you
-                cards we estimate you saw.</>
-            )}
+            I can hide suggestions without display tracking.
+          </p>
+        </div>
+        <div className="recommendation-settings__choice">
+          <label>
+            <input
+              type="checkbox"
+              aria-describedby={`${id}-displays`}
+              checked={trackDisplays}
+              disabled={stale || !!pending || !personalized ||
+                (!settings.collection_enabled && !trackDisplays)}
+              onChange={(e) => setTrackDisplays(e.target.checked)}
+            />
+            Track recipe displays
+          </label>
+          <p id={`${id}-displays`}>
+            {settings.collection_enabled
+              ? "Estimate which Featured and For you cards I saw. Keep these records for 30 days. Requires personalization."
+              : "Display tracking is unavailable. No new displays are recorded."}
+            {!settings.collection_enabled && trackDisplays && " Uncheck to withdraw permission."}
           </p>
         </div>
         <div className="recommendation-settings__choice">

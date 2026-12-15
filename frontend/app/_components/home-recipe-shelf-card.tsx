@@ -75,7 +75,8 @@ interface ShelfCardProps {
   reason: MemberRecommendationItem["reason_code"] | null;
   grid: RefObject<HTMLUListElement | null>;
   position: number;
-  receipt: string | null;
+  feedbackReceipt: string | null;
+  displayReceipt: string | null;
   revision: string | undefined;
   paused: boolean;
   hidden: boolean;
@@ -83,7 +84,7 @@ interface ShelfCardProps {
 }
 
 export function ShelfCard({
-  recipe, reason, grid, position, receipt, revision, paused, hidden, onHiddenChange,
+  recipe, reason, grid, position, feedbackReceipt, displayReceipt, revision, paused, hidden, onHiddenChange,
 }: ShelfCardProps) {
   // Undo restores the card in place. Another dismissal needs a fresh receipt.
   const [retired, setRetired] = useState(false);
@@ -91,8 +92,11 @@ export function ShelfCard({
   const [error, setError] = useState("");
   const request = useRef<AbortController | null>(null);
   const moveFocus = useRef(false);
-  const display = useRecommendationDisplay(
-    grid, receipt, position, recipe.id, paused || hidden || retired,
+  const feedback = feedbackReceipt && !retired
+    ? { receipt: feedbackReceipt, position, recipe_version_id: recipe.id }
+    : null;
+  useRecommendationDisplay(
+    grid, displayReceipt, position, recipe.id, paused || hidden || retired || pending,
   );
 
   useEffect(() => () => request.current?.abort(), []);
@@ -103,14 +107,14 @@ export function ShelfCard({
   }, [grid, position, hidden]);
 
   async function toggleHidden() {
-    if (request.current || !revision || (!hidden && !display)) return;
+    if (request.current || !revision || (!hidden && !feedback)) return;
     const controller = new AbortController();
     request.current = controller;
     setPending(true);
     setError("");
     try {
       if (hidden) await restoreRecommendation(recipe.recipe_id, revision, controller.signal);
-      else if (display) await dismissRecommendation(display, controller.signal);
+      else if (feedback) await dismissRecommendation(feedback, controller.signal);
       if (controller.signal.aborted) return;
       moveFocus.current = Boolean(grid.current?.children[position]?.contains(document.activeElement));
       setRetired(true);
@@ -153,7 +157,7 @@ export function ShelfCard({
       artworkAction={reason ? (
         <>
           <RecipeReason code={reason} />
-          {display && !retired && (
+          {feedback && (
             <button
               className="home-shelf-dismiss"
               type="button"

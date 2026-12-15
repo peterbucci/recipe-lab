@@ -101,8 +101,8 @@ export function useRecommendationDisplay(
   paused: boolean,
 ) {
   const [confirmed, setConfirmed] = useState<RecommendationDisplay | null>(null);
-  const current = confirmed && confirmed.receipt === receipt && confirmed.position === position &&
-    confirmed.recipe_version_id === versionId ? confirmed : null;
+  const current = confirmed?.receipt === receipt && confirmed.position === position &&
+    confirmed.recipe_version_id === versionId;
   useEffect(() => {
     const card = grid.current?.children[position];
     if (!receipt || paused || !card || current) return;
@@ -111,6 +111,4 @@ export function useRecommendationDisplay(
     observeCard(card, display, controller.signal, () => setConfirmed(display));
     return () => controller.abort();
   }, [grid, receipt, position, versionId, paused, current]);
-
-  return current;
 }

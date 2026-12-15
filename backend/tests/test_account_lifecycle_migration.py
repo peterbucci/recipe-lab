@@ -46,6 +46,45 @@ def test_recommendation_migration_defaults_off_and_refuses_lossy_downgrade(
         assert connection.scalar(text("SELECT user_id FROM recommendation_settings")) == user_id
 
 
+def test_existing_personalization_does_not_grant_display_tracking(
+    empty_postgres_engine: Engine, alembic_config: Config
+) -> None:
+    user_id = uuid4()
+    with empty_postgres_engine.begin() as connection:
+        alembic_config.attributes["connection"] = connection
+        command.upgrade(alembic_config, "20261214_0037")
+        connection.execute(
+            text(
+                "INSERT INTO users (id, email, display_name) "
+                "VALUES (:id, 'tracking@example.test', 'Member')"
+            ),
+            {"id": user_id},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO recommendation_settings (user_id, personalized, receipt_key) "
+                "VALUES (:id, true, :key)"
+            ),
+            {"id": user_id, "key": "2" * 64},
+        )
+        command.upgrade(alembic_config, "20261214_0038")
+        assert connection.execute(
+            text("SELECT personalized, track_displays FROM recommendation_settings")
+        ).one() == (True, False)
+        with pytest.raises(IntegrityError), connection.begin_nested():
+            connection.execute(
+                text("UPDATE recommendation_settings SET personalized=false, track_displays=true")
+            )
+        with pytest.raises(RuntimeError, match="Disable personalization"):
+            command.downgrade(alembic_config, "20261214_0037")
+        connection.execute(text("UPDATE recommendation_settings SET personalized=false"))
+        command.downgrade(alembic_config, "20261214_0037")
+        command.upgrade(alembic_config, "20261214_0038")
+        assert (
+            connection.scalar(text("SELECT track_displays FROM recommendation_settings")) is False
+        )
+
+
 def test_account_lifecycle_migration_backfills_and_enforces_private_tombstones(
     empty_postgres_engine: Engine,
     alembic_config: Config,

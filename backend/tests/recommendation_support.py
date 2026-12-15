@@ -15,11 +15,19 @@ def settings_headers(client: TestClient) -> dict[str, str]:
 
 
 def set_recommendation_choices(
-    client: TestClient, *, personalized: bool = True, contribute: bool = False
+    client: TestClient,
+    *,
+    personalized: bool = True,
+    contribute: bool = False,
+    track_displays: bool = False,
 ) -> Response:
     response: Response = client.put(
         SETTINGS,
         headers=settings_headers(client),
-        json={"personalized": personalized, "contribute": contribute},
+        json={
+            "personalized": personalized,
+            "contribute": contribute,
+            "track_displays": track_displays,
+        },
     )
     return response.raise_for_status()

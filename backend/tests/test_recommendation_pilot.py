@@ -25,7 +25,7 @@ from app.models import (
     User,
     UserSession,
 )
-from app.repositories.recommendation_pilot import purge_expired_exposures
+from app.repositories.recommendation_pilot import purge_expired_exposures, purge_restored_dismissals
 from app.seeds.identifiers import seed_uuid
 from app.services import recommendation_pilot
 from app.services.account_lifecycle import tombstone_member_from_durable_deletion_evidence
@@ -94,7 +94,7 @@ def _display(ranking: dict[str, Any], position: int = 0) -> dict[str, Any]:
 
 
 def _enroll(client: TestClient) -> dict[str, Any]:
-    set_recommendation_choices(client)
+    set_recommendation_choices(client, track_displays=True)
     return _display(client.get(SHELF).json())
 
 
@@ -107,6 +107,7 @@ def test_preview_and_shelf_respect_independent_choices_and_rollback(pilot: Pilot
         "revision": client.get(SETTINGS).json()["revision"],
         "personalized": False,
         "contribute": False,
+        "track_displays": False,
         "collection_enabled": True,
         "hidden": [],
         "featured_receipt": None,
@@ -124,7 +125,9 @@ def test_preview_and_shelf_respect_independent_choices_and_rollback(pilot: Pilot
         assert updated.json()["personalized"] is personalized
         assert updated.json()["contribute"] is contribute
         assert client.get(PREVIEW).json()["personalized"] is personalized
-        assert bool(updated.json()["featured_receipt"]) is personalized
+        assert not updated.json()["track_displays"]
+        assert updated.json()["featured_receipt"] is None
+        assert updated.json()["featured_version_ids"] == []
         ranking = client.get(SHELF).json()
         assert ranking["mode"] == ("for_you" if personalized else "disabled")
         assert bool(ranking["receipt"]) is personalized
@@ -134,7 +137,7 @@ def test_preview_and_shelf_respect_independent_choices_and_rollback(pilot: Pilot
     pilot.settings.recommendation_collection_enabled = False
     assert client.post(DISPLAYS, json=display).status_code == 403
     ranking = client.get(SHELF).json()
-    assert ranking["mode"] == "for_you" and ranking["receipt"] is None
+    assert ranking["mode"] == "for_you" and ranking["receipt"]
     assert client.get(SETTINGS).json()["featured_receipt"] is None
     assert client.get(PREVIEW).json()["personalized"]
     headers = settings_headers(client)
@@ -143,6 +146,63 @@ def test_preview_and_shelf_respect_independent_choices_and_rollback(pilot: Pilot
     assert not client.get(PREVIEW).json()["personalized"]
     assert client.put(SETTINGS, json=OPT_IN, headers=headers).status_code == 403
     assert client.get(SETTINGS).status_code == 403
+    assert client.post(DISMISSALS, json=_display(ranking)).status_code == 403
+    assert not pilot.exposures()
+
+
+def test_tracking_requires_explicit_current_consent_and_an_enabled_operator(pilot: Pilot) -> None:
+    client = pilot.client
+    # An older client that only opts into personalization cannot enroll in tracking.
+    legacy = client.put(SETTINGS, json=OPT_IN, headers=settings_headers(client)).raise_for_status()
+    assert not legacy.json()["track_displays"]
+    assert client.post(DISPLAYS, json=_display(client.get(SHELF).json())).status_code == 403
+    assert (
+        client.put(
+            SETTINGS, json={**OPT_IN, "track_displays": 1}, headers=settings_headers(client)
+        ).status_code
+        == 422
+    )
+
+    stale = settings_headers(client)
+    display = _enroll(client)
+    assert client.get(SETTINGS).json()["track_displays"]
+    assert client.put(SETTINGS, json=OPT_IN, headers=stale).status_code == 412
+    pilot.settings.recommendation_collection_enabled = False
+    assert client.post(DISPLAYS, json=display).status_code == 403
+    revoked = set_recommendation_choices(client).json()
+    assert not revoked["track_displays"] and revoked["personalized"]
+    assert (
+        client.put(
+            SETTINGS, json={**OPT_IN, "track_displays": True}, headers=settings_headers(client)
+        ).status_code
+        == 403
+    )
+    pilot.settings.recommendation_collection_enabled = True
+    assert client.post(DISPLAYS, json=display).status_code == 403
+    _enroll(client)
+    assert client.post(DISPLAYS, json=display).status_code == 409
+    assert client.post(DISMISSALS, json=display).status_code == 409
+
+    # A stale checkbox cannot preserve tracking after personalization is turned off.
+    off = set_recommendation_choices(
+        client, personalized=False, contribute=True, track_displays=True
+    ).json()
+    assert off["contribute"] and not off["personalized"] and not off["track_displays"]
+    assert not client.get(SETTINGS).json()["track_displays"]
+    assert not pilot.exposures()
+
+
+def test_operator_restart_cannot_reclassify_a_feedback_only_receipt(pilot: Pilot) -> None:
+    client = pilot.client
+    set_recommendation_choices(client, track_displays=True)
+    pilot.settings.recommendation_collection_enabled = False
+    feedback_only = _display(client.get(SHELF).json())
+    assert client.post(DISPLAYS, json=feedback_only).status_code == 403
+
+    pilot.settings.recommendation_collection_enabled = True
+    assert client.get(SETTINGS).json()["track_displays"]
+    assert client.post(DISPLAYS, json=feedback_only).status_code == 409
+    assert client.post(DISMISSALS, json=feedback_only).status_code == 204
     assert not pilot.exposures()
 
 
@@ -162,6 +222,7 @@ def test_settings_and_display_operations_require_the_session_and_csrf(pilot: Pil
     client.cookies.clear()
     assert client.get(SETTINGS).status_code == 401
     assert client.post(DISPLAYS, json=display).status_code == 401
+    assert client.post(DISMISSALS, json=display).status_code == 401
     assert not pilot.exposures()
 
 
@@ -246,17 +307,19 @@ def test_receipt_cannot_change_actor_order_version_or_strategy(pilot: Pilot) -> 
         {"position": 1},
         {"recipe_version_id": str(SAVED)},
     ):
-        response = client.post(DISPLAYS, json={**display, **invalid})
-        assert response.status_code == 409
-        assert response.json()["error"]["code"] == "invalid_recommendation_display"
+        for endpoint in (DISPLAYS, DISMISSALS):
+            response = client.post(endpoint, json={**display, **invalid})
+            assert response.status_code == 409
+            assert response.json()["error"]["code"] == "invalid_recommendation_display"
     for invalid in (
         {"position": 4},
         {"strategy": "featured-v1"},
         {"user_id": str(pilot.bob.user_id)},
     ):
-        assert client.post(DISPLAYS, json={**display, **invalid}).status_code == 422
+        for endpoint in (DISPLAYS, DISMISSALS):
+            assert client.post(endpoint, json={**display, **invalid}).status_code == 422
     authenticate_client(client, pilot.bob)
-    set_recommendation_choices(client)
+    set_recommendation_choices(client, track_displays=True)
     assert client.post(DISPLAYS, json=display).status_code == 409
     assert client.post(DISMISSALS, json=display).status_code == 409
     assert not pilot.exposures()
@@ -264,7 +327,7 @@ def test_receipt_cannot_change_actor_order_version_or_strategy(pilot: Pilot) -> 
 
 def test_only_acknowledged_positions_count_once_even_on_concurrent_retries(pilot: Pilot) -> None:
     client = pilot.client
-    settings = set_recommendation_choices(client).json()
+    settings = set_recommendation_choices(client, track_displays=True).json()
     editorial = client.get("/api/recipes/featured").json()["items"]
     assert settings["featured_version_ids"] == [item["id"] for item in editorial]
     featured = {
@@ -288,7 +351,8 @@ def test_only_acknowledged_positions_count_once_even_on_concurrent_retries(pilot
     assert client.post(DISPLAYS, json=featured).status_code == 204
     assert client.post(DISPLAYS, json=featured).status_code == 204
     assert client.post(DISMISSALS, json=featured).status_code == 409
-    assert client.post(DISMISSALS, json=_display(ranking, 0)).status_code == 409
+    # Explicit feedback on a different position does not create an estimated display.
+    assert client.post(DISMISSALS, json=_display(ranking, 0)).status_code == 204
     exposures = pilot.exposures()
     assert len(exposures) == 2
     assert {(row.position, row.strategy, str(row.recipe_version_id)) for row in exposures} == {
@@ -307,11 +371,11 @@ def test_changing_contribution_revokes_receipts_without_relabeling_previous_disp
     first = _enroll(client)
     assert client.post(DISPLAYS, json=first).status_code == 204
     pending = _display(client.get(SHELF).json())
-    set_recommendation_choices(client, contribute=True)
+    set_recommendation_choices(client, contribute=True, track_displays=True)
     assert client.post(DISPLAYS, json=pending).status_code == 409
     second = _display(client.get(SHELF).json(), 1)
     assert client.post(DISPLAYS, json=second).status_code == 204
-    set_recommendation_choices(client)
+    set_recommendation_choices(client, track_displays=True)
     assert client.post(DISMISSALS, json=second).status_code == 409
     assert sorted((row.position, row.contribute) for row in pilot.exposures()) == [
         (0, False),
@@ -336,10 +400,44 @@ def test_expired_and_revoked_receipts_never_authorize_feedback(
     assert client.post(DISPLAYS, json=fresh).status_code == 204
     set_recommendation_choices(client, personalized=False)
     assert client.post(DISPLAYS, json=fresh).status_code == 403
-    set_recommendation_choices(client)
+    assert client.post(DISMISSALS, json=fresh).status_code == 403
+    set_recommendation_choices(client, track_displays=True)
     assert client.post(DISPLAYS, json=fresh).status_code == 409
     assert client.post(DISMISSALS, json=fresh).status_code == 409
     assert not client.get(SETTINGS).json()["hidden"]
+
+
+@pytest.mark.parametrize("contribute", [False, True])
+@pytest.mark.parametrize(("operator", "tracking"), [(False, False), (True, False), (True, True)])
+def test_immediate_dismissal_and_undo_need_no_display_or_contribution(
+    pilot: Pilot, operator: bool, tracking: bool, contribute: bool
+) -> None:
+    client = pilot.client
+    pilot.settings.recommendation_collection_enabled = operator
+    choices = set_recommendation_choices(
+        client, contribute=contribute, track_displays=tracking
+    ).json()
+    assert bool(choices["featured_receipt"]) is tracking
+    ranking = client.get(SHELF).json()
+    first, second = _display(ranking), _display(ranking, 1)
+    recipe_id = ranking["items"][0]["recipe"]["recipe_id"]
+    if not tracking:
+        assert client.post(DISPLAYS, json=first).status_code == 403
+    assert client.post(DISMISSALS, json=first).status_code == 204
+    export = client.get(f"{SHELF}/export", headers=settings_headers(client)).json()
+    assert export["track_displays"] is tracking
+    assert export["contribute"] is contribute
+    assert export["exposures"] == []
+    assert [d["recipe_id"] for d in export["dismissals"]] == [recipe_id]
+
+    undo = f"{DISMISSALS}/{recipe_id}"
+    assert client.delete(undo, headers=settings_headers(client)).status_code == 204
+    # Undo invalidates delayed retries of this recipe only, even on the same receipt.
+    assert client.post(DISMISSALS, json=first).status_code == 409
+    assert client.post(DISMISSALS, json=second).status_code == 204
+    other_id = ranking["items"][1]["recipe"]["recipe_id"]
+    assert [d["recipe_id"] for d in client.get(SETTINGS).json()["hidden"]] == [other_id]
+    assert not pilot.exposures()
 
 
 def test_dismissal_and_undo_are_separate_from_exact_version_preferences(pilot: Pilot) -> None:
@@ -349,12 +447,9 @@ def test_dismissal_and_undo_are_separate_from_exact_version_preferences(pilot: P
     display = _display(ranking)
     recipe = ranking["items"][0]["recipe"]
     undo = f"{DISMISSALS}/{recipe['recipe_id']}"
-    assert client.post(DISMISSALS, json=display).status_code == 409
-    assert client.post(DISPLAYS, json=display).status_code == 204
-    # A display on one ranking cannot authorize feedback on a later, unseen ranking.
-    unseen = _display(client.get(SHELF).json())
-    assert unseen["recipe_version_id"] == display["recipe_version_id"]
-    assert client.post(DISMISSALS, json=unseen).status_code == 409
+    earlier = _display(client.get(SHELF).json())
+    assert earlier["recipe_version_id"] == display["recipe_version_id"]
+    assert client.post(DISPLAYS, json=display).status_code == 403
     assert client.post(DISMISSALS, json={**display, "reason": "free text"}).status_code == 422
     dismissal_body = {**display, "reason": "taste"}
     assert client.post(DISMISSALS, json=dismissal_body).status_code == 204
@@ -385,15 +480,50 @@ def test_dismissal_and_undo_are_separate_from_exact_version_preferences(pilot: P
     ]
     assert client.delete(undo, headers=settings_headers(client)).status_code == 204
     assert client.post(DISMISSALS, json=dismissal_body).status_code == 409
+    assert client.post(DISMISSALS, json=earlier).status_code == 409
     restored = client.get(SHELF).json()
     assert restored["items"] == ranking["items"]
     again = _display(restored)
-    assert client.post(DISPLAYS, json=again).status_code == 204
     assert client.post(DISMISSALS, json=again).status_code == 204
     set_recommendation_choices(client, personalized=False)
     pilot.settings.recommendation_collection_enabled = False
     assert client.delete(undo, headers=settings_headers(client)).status_code == 204
     assert not client.get(SETTINGS).json()["hidden"]
+    assert not pilot.exposures()
+
+
+def test_restored_dismissals_are_private_and_expire_without_purging_active_ones(
+    pilot: Pilot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = pilot.client
+    now = datetime.now(UTC)
+    monkeypatch.setattr(recommendation_pilot, "utc_now", lambda: now)
+    set_recommendation_choices(client)
+    ranking = client.get(SHELF).json()
+    first, second = _display(ranking), _display(ranking, 1)
+    restored_id = UUID(ranking["items"][0]["recipe"]["recipe_id"])
+    active_id = UUID(ranking["items"][1]["recipe"]["recipe_id"])
+    assert client.post(DISMISSALS, json={**first, "reason": "taste"}).status_code == 204
+    now += timedelta(minutes=1)
+    undo = f"{DISMISSALS}/{restored_id}"
+    assert client.delete(undo, headers=settings_headers(client)).status_code == 204
+    assert client.post(DISMISSALS, json=second).status_code == 204
+    export = client.get(f"{SHELF}/export", headers=settings_headers(client)).json()
+    assert [d["recipe_id"] for d in export["dismissals"]] == [str(active_id)]
+    assert not export["exposures"]
+
+    key = (pilot.alice.user_id, restored_id)
+    expiry = now + timedelta(minutes=15)
+    with Session(pilot.engine) as session, session.begin():
+        restored = session.get(RecommendationDismissal, key)
+        assert restored and restored.restored_at == now and restored.reason is None
+        assert purge_restored_dismissals(session, expiry - timedelta(microseconds=1)) == 0
+        assert purge_restored_dismissals(session, expiry) == 1
+        assert purge_restored_dismissals(session, expiry) == 0
+    with Session(pilot.engine) as session:
+        assert session.get(RecommendationDismissal, key) is None
+        active = session.get(RecommendationDismissal, (pilot.alice.user_id, active_id))
+        assert active and active.restored_at is None
 
 
 def test_expired_displays_are_excluded_from_export_and_purged_without_undoing_feedback(
@@ -415,6 +545,7 @@ def test_expired_displays_are_excluded_from_export_and_purged_without_undoing_fe
     export = client.get(f"{SHELF}/export", headers=headers)
     assert str(pilot.alice.user_id) not in export.text
     assert "user_id" not in export.json()
+    assert export.json()["track_displays"]
     assert export.headers["cache-control"] == "private, no-store"
     assert "receipt" not in export.text
     assert [e["recipe_version_id"] for e in export.json()["exposures"]] == [
@@ -441,7 +572,10 @@ def test_expired_displays_are_excluded_from_export_and_purged_without_undoing_fe
     assert not other["exposures"] and not other["dismissals"]
 
 
-def test_account_deleted_after_authentication_cannot_write_a_late_display(pilot: Pilot) -> None:
+@pytest.mark.parametrize("endpoint", [DISPLAYS, DISMISSALS])
+def test_account_deleted_after_authentication_cannot_write_a_late_event(
+    pilot: Pilot, endpoint: str
+) -> None:
     client = pilot.client
     display = _enroll(client)
     app = client.app
@@ -464,7 +598,7 @@ def test_account_deleted_after_authentication_cannot_write_a_late_display(pilot:
         return authenticated
 
     app.dependency_overrides[get_optional_untouched_authenticated_session] = resolve_then_delete
-    assert client.post(DISPLAYS, json=display).status_code == 401
+    assert client.post(endpoint, json=display).status_code == 401
     assert not pilot.exposures()
     with Session(pilot.engine) as session:
         assert session.get(RecommendationSettings, pilot.alice.user_id) is None

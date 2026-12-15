@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, delete, distinct, func, select, update
+from sqlalchemy import and_, delete, distinct, func, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -18,7 +18,7 @@ from app.models import (
     RecommendationSettings,
     User,
 )
-from app.models.recommendation_pilot import EXPOSURE_RETENTION
+from app.models.recommendation_pilot import EXPOSURE_RETENTION, RECEIPT_TTL
 from app.policies.recipe_visibility import publicly_readable_recipe_version_filter
 
 ATTRIBUTION_WINDOW = timedelta(minutes=15)
@@ -36,7 +36,9 @@ def hidden_recipes(session: Session, actor: UUID) -> list[tuple[UUID, str | None
                 publicly_readable_recipe_version_filter(),
             ),
         )
-        .where(RecommendationDismissal.user_id == actor)
+        .where(
+            RecommendationDismissal.user_id == actor, RecommendationDismissal.restored_at.is_(None)
+        )
         .order_by(RecommendationDismissal.dismissed_at.desc(), RecommendationDismissal.recipe_id)
     )
     return [(recipe_id, title) for recipe_id, title in session.execute(query)]
@@ -56,10 +58,11 @@ def displayed_position(
 
 def remove_hidden_recipe(session: Session, actor: UUID, recipe_id: UUID, now: datetime) -> None:
     dismissal = session.get(RecommendationDismissal, (actor, recipe_id))
-    if dismissal is None:
+    if dismissal is None or dismissal.restored_at is not None:
         return
-    session.delete(dismissal)
-    # Retire prior evidence for this recipe only. A delayed retry cannot reverse Undo.
+    # Retain the replay cutoff until all earlier receipts expire, even without analytics.
+    dismissal.restored_at = now
+    dismissal.reason = None
     session.execute(
         update(RecommendationExposure)
         .where(
@@ -92,6 +95,24 @@ def purge_expired_exposures(session: Session, now: datetime) -> int:
     return len(removed.all())
 
 
+def purge_restored_dismissals(session: Session, now: datetime) -> int:
+    row = RecommendationDismissal
+    expired = (
+        select(row.user_id, row.recipe_id)
+        .where(row.restored_at <= now - RECEIPT_TTL)
+        .order_by(row.restored_at, row.user_id, row.recipe_id)
+        .limit(1000)
+        .with_for_update(skip_locked=True)
+    )
+    removed = session.scalars(
+        delete(row)
+        .where(tuple_(row.user_id, row.recipe_id).in_(expired))
+        .returning(row.recipe_id)
+        .execution_options(synchronize_session=False)
+    )
+    return len(removed.all())
+
+
 def experiment_report(session: Session, now: datetime) -> dict[str, dict[str, int]]:
     """Aggregate acknowledged positions and subsequent actions in a single snapshot."""
     report = {
@@ -114,6 +135,7 @@ def experiment_report(session: Session, now: datetime) -> dict[str, dict[str, in
             User.account_kind == ACCOUNT_KIND_MEMBER,
             User.status == USER_STATUS_ACTIVE,
             choices.personalized,
+            choices.track_displays,
             choices.contribute,
             exposure.contribute,
             exposure.strategy.in_(tuple(report)),

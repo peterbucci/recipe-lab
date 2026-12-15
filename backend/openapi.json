@@ -6777,6 +6777,11 @@
           "personalized": {
             "title": "Personalized",
             "type": "boolean"
+          },
+          "track_displays": {
+            "default": false,
+            "title": "Track Displays",
+            "type": "boolean"
           }
         },
         "required": [
@@ -6862,6 +6867,10 @@
             "title": "Personalized",
             "type": "boolean"
           },
+          "track_displays": {
+            "title": "Track Displays",
+            "type": "boolean"
+          },
           "updated_at": {
             "anyOf": [
               {
@@ -6877,6 +6886,7 @@
         },
         "required": [
           "personalized",
+          "track_displays",
           "contribute",
           "contribution_since",
           "updated_at",
@@ -7039,10 +7049,15 @@
             "pattern": "^[0-9a-f]{64}$",
             "title": "Revision",
             "type": "string"
+          },
+          "track_displays": {
+            "title": "Track Displays",
+            "type": "boolean"
           }
         },
         "required": [
           "personalized",
+          "track_displays",
           "contribute",
           "revision",
           "collection_enabled",
@@ -11316,7 +11331,7 @@
                 }
               }
             },
-            "description": "Invalid, stale or unacknowledged display."
+            "description": "Invalid or stale recommendation receipt."
           },
           "413": {
             "content": {
@@ -11550,7 +11565,7 @@
                 }
               }
             },
-            "description": "Invalid, stale or unacknowledged display."
+            "description": "Invalid or stale recommendation receipt."
           },
           "413": {
             "content": {

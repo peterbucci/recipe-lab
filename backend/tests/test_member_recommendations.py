@@ -113,7 +113,9 @@ def test_member_cards_use_only_the_current_session_and_public_card_fields(
         assert "Cookie" in response.headers["vary"]
         body = response.json()
         assert set(body) == set(FEATURED)
-        assert body == {**FEATURED, "mode": "for_you", "items": body["items"]}
+        assert body["version"] == 1 and body["strategy"] == "baseline-v1"
+        assert body["mode"] == "for_you"
+        assert isinstance(body["receipt"], str) and body["receipt"]
         assert 1 <= len(body["items"]) <= 4
         assert str(alice.user_id) not in response.text
         assert str(chicken) not in response.text
@@ -170,7 +172,7 @@ def test_card_withdrawn_during_hydration_is_dropped_without_replacement(
         with application_with_database(engine) as app, TestClient(app) as client:
             app.dependency_overrides[get_settings] = lambda: settings
             authenticate_client(client, member)
-            set_recommendation_choices(client)
+            set_recommendation_choices(client, track_displays=True)
             client.put(
                 f"/api/recipes/{chicken}/save", headers={"Idempotency-Key": str(uuid4())}
             ).raise_for_status()
@@ -181,3 +183,4 @@ def test_card_withdrawn_during_hydration_is_dropped_without_replacement(
             assert client.get(f"/api/recipes/{pasta}").status_code == 404
             display = {"receipt": ranked["receipt"], "position": 0, "recipe_version_id": str(pasta)}
             assert client.post(f"{PATH}/displays", json=display).status_code == 409
+            assert client.post(f"{PATH}/dismissals", json=display).status_code == 409

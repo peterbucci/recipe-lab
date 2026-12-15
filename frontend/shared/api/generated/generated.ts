@@ -3523,6 +3523,11 @@ export type components = {
             readonly contribute: boolean;
             /** Personalized */
             readonly personalized: boolean;
+            /**
+             * Track Displays
+             * @default false
+             */
+            readonly track_displays: boolean;
         };
         /** RecommendationDisplay */
         readonly RecommendationDisplay: {
@@ -3555,6 +3560,8 @@ export type components = {
             readonly page: number;
             /** Personalized */
             readonly personalized: boolean;
+            /** Track Displays */
+            readonly track_displays: boolean;
             /** Updated At */
             readonly updated_at: string | null;
         };
@@ -3623,6 +3630,8 @@ export type components = {
             readonly personalized: boolean;
             /** Revision */
             readonly revision: string;
+            /** Track Displays */
+            readonly track_displays: boolean;
         };
         /** RecommendationWeightsResponse */
         readonly RecommendationWeightsResponse: {
@@ -6486,7 +6495,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Invalid, stale or unacknowledged display. */
+            /** @description Invalid or stale recommendation receipt. */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -6642,7 +6651,7 @@ export interface operations {
                     readonly "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Invalid, stale or unacknowledged display. */
+            /** @description Invalid or stale recommendation receipt. */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;

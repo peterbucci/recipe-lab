@@ -126,13 +126,17 @@ def export_recommendation_data(
     ).all()
     dismissals = session.scalars(
         select(RecommendationDismissal)
-        .where(RecommendationDismissal.user_id == user_id)
+        .where(
+            RecommendationDismissal.user_id == user_id,
+            RecommendationDismissal.restored_at.is_(None),
+        )
         .order_by(RecommendationDismissal.recipe_id)
         .offset(offset)
         .limit(EXPORT_PAGE_SIZE + 1)
     ).all()
     return RecommendationExport(
         personalized=settings.personalized if settings else False,
+        track_displays=settings.track_displays if settings else False,
         contribute=settings.contribute if settings else False,
         contribution_since=settings.contribution_since if settings else None,
         updated_at=settings.updated_at if settings else None,

@@ -494,7 +494,7 @@ DATABASE_TABLE_POLICIES: Final[tuple[DatabaseTablePolicy, ...]] = (
     ),
     _table(
         "recommendation_settings",
-        "user_id personalized contribute contribution_since receipt_key updated_at",
+        "user_id personalized track_displays contribute contribution_since receipt_key updated_at",
         foreign_keys=("recommendation_settings(user_id)->users(id)",),
         column_disposition=DataDisposition.DELETE,
         scope=(
@@ -525,7 +525,7 @@ DATABASE_TABLE_POLICIES: Final[tuple[DatabaseTablePolicy, ...]] = (
     ),
     _table(
         "recommendation_dismissals",
-        "user_id recipe_id recipe_version_id reason dismissed_at",
+        "user_id recipe_id recipe_version_id reason dismissed_at restored_at",
         foreign_keys=(
             "recommendation_dismissals(user_id)->users(id)",
             "recommendation_dismissals(recipe_id,recipe_version_id)"
@@ -534,7 +534,9 @@ DATABASE_TABLE_POLICIES: Final[tuple[DatabaseTablePolicy, ...]] = (
         column_disposition=DataDisposition.DELETE,
         scope=(
             "Export to the owner until Undo, removal, account deletion or isolated recovery. "
-            "Keep the exact edition and an optional reason code, never free text."
+            "Keep an exact edition and an optional reason code. Restore clears the reason and "
+            "excludes the row from exports immediately. Purge restored rows after the "
+            "15-minute retry window. Deletion and recovery erase all rows."
         ),
         rationale="A member's explicit instruction to hide a stable recipe outlives the display.",
     ),

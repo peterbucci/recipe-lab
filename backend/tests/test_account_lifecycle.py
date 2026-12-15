@@ -94,7 +94,7 @@ def test_pilot_export_is_bounded_member_only_and_has_no_signing_material(
         session.add_all([alice, bob])
         session.flush()
         edition = session.scalars(select(RecipeEdition).limit(1)).one()
-        settings = RecommendationSettings(user_id=alice.id, personalized=True)
+        settings = RecommendationSettings(user_id=alice.id, personalized=True, track_displays=True)
         session.add(settings)
         session.add(
             RecommendationDismissal(
@@ -126,6 +126,7 @@ def test_pilot_export_is_bounded_member_only_and_has_no_signing_material(
         first = export_recommendation_data(session, alice.id)
         last = export_recommendation_data(session, alice.id, page=2)
         assert first.personalized and not first.contribute
+        assert first.track_displays and last.track_displays
         assert str(alice.id) not in first.model_dump_json()
         assert first.has_more and len(first.exposures) == EXPORT_PAGE_SIZE
         assert not last.has_more and len(last.exposures) == 1

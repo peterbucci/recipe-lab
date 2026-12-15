@@ -37,6 +37,7 @@ def pilot(seeded_api_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterato
                 RecommendationSettings(
                     user_id=actor,
                     personalized=True,
+                    track_displays=True,
                     contribute=True,
                     contribution_since=START,
                     updated_at=START,
@@ -164,13 +165,17 @@ def test_report_requires_current_consent_and_eligible_displays(pilot: Session) -
     assert experiment_report(pilot, NOW)["baseline-v1"] == ZERO
     pilot.add(_display(NOW))
     assert experiment_report(pilot, NOW)["baseline-v1"] == dict(ZERO, displays=1)
-    choices.personalized = False
+    choices.track_displays = False
     choices.updated_at = START
     assert experiment_report(pilot, NOW)["baseline-v1"] == ZERO
+    choices.personalized = False
+    choices.updated_at = START + TICK
+    assert experiment_report(pilot, NOW)["baseline-v1"] == ZERO
     choices.personalized = True
+    choices.track_displays = True
     choices.contribute = False
     choices.contribution_since = None
-    choices.updated_at = START + TICK
+    choices.updated_at = START
     assert experiment_report(pilot, NOW)["baseline-v1"] == ZERO
 
 

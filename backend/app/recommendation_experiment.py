@@ -10,7 +10,11 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import get_settings
 from app.db.session import SessionLocal
-from app.repositories.recommendation_pilot import experiment_report, purge_expired_exposures
+from app.repositories.recommendation_pilot import (
+    experiment_report,
+    purge_expired_exposures,
+    purge_restored_dismissals,
+)
 from app.services.auth import utc_now
 
 
@@ -19,6 +23,7 @@ def _purge(now: datetime) -> int:
     while True:
         with SessionLocal.begin() as session:
             removed = purge_expired_exposures(session, now)
+            removed += purge_restored_dismissals(session, now)
         if not removed:
             return total
         total += removed
@@ -27,7 +32,9 @@ def _purge(now: datetime) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("purge", help="Remove expired displays even when the pilot is off.")
+    commands.add_parser(
+        "purge", help="Remove expired displays and Undo markers even when the pilot is off."
+    )
     commands.add_parser("report", help="Compare aggregate actions for local pilot strategies.")
     args = parser.parse_args(argv)
     try:

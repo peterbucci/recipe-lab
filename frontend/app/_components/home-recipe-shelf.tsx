@@ -96,10 +96,12 @@ function RecipeShelf({ userId, featured }: { userId: string | null; featured: Fe
   // Featured is public and can be cached. Never attribute an outdated set or order.
   const sameFeatured = settings && items && settings.featured_version_ids.length === items.length &&
     items.every(({ recipe }, index) => recipe.id === settings.featured_version_ids[index]);
-  let receipt: string | null = null;
-  if (selectable && settings.collection_enabled) {
-    if (matches) receipt = data?.receipt ?? null;
-    else if (sameFeatured) receipt = settings.featured_receipt;
+  // Members can give feedback on a signed suggestion without sharing display data.
+  const feedbackReceipt = selectable && matches ? data?.receipt ?? null : null;
+  let displayReceipt: string | null = null;
+  if (selectable && settings.track_displays && settings.collection_enabled) {
+    if (matches) displayReceipt = feedbackReceipt;
+    else if (sameFeatured) displayReceipt = settings.featured_receipt;
   }
 
   let status = "";
@@ -175,9 +177,7 @@ function RecipeShelf({ userId, featured }: { userId: string | null; featured: Fe
           settings={settings}
           onChange={(next) => {
             preferences.setSettings(next);
-            if (settings.personalized !== next.personalized || settings.contribute !== next.contribute) {
-              setRequested(false);
-            }
+            if (settings.revision !== next.revision) setRequested(false);
           }}
           onClose={() => setPanelOpen(false)}
         />
@@ -217,7 +217,8 @@ function RecipeShelf({ userId, featured }: { userId: string | null; featured: Fe
                 reason={reason_code}
                 grid={grid}
                 position={position}
-                receipt={receipt}
+                feedbackReceipt={feedbackReceipt}
+                displayReceipt={displayReceipt}
                 revision={settings?.revision}
                 paused={panelOpen}
                 hidden={Boolean(

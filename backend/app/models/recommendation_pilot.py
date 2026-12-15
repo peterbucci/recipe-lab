@@ -24,6 +24,7 @@ from app.db.base import Base
 from app.models.common import UpdatedAtMixin, UUIDPrimaryKeyMixin
 
 EXPOSURE_RETENTION = timedelta(days=30)
+RECEIPT_TTL = timedelta(minutes=15)
 
 
 class RecommendationSettings(UpdatedAtMixin, Base):
@@ -31,12 +32,14 @@ class RecommendationSettings(UpdatedAtMixin, Base):
     __table_args__ = (
         CheckConstraint("receipt_key ~ '^[0-9a-f]{64}$'", name="receipt_key_format"),
         CheckConstraint("contribute = (contribution_since IS NOT NULL)", name="consent_window"),
+        CheckConstraint("NOT track_displays OR personalized", name="tracking_requires_personal"),
     )
 
     user_id: Mapped[UUID] = mapped_column(
         Uuid(), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     personalized: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    track_displays: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     contribute: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     contribution_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     receipt_key: Mapped[str] = mapped_column(String(64), default=lambda: token_hex(32))
@@ -95,3 +98,4 @@ class RecommendationDismissal(Base):
     dismissed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    restored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

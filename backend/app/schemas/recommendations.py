@@ -27,6 +27,7 @@ class RecommendationChoices(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     personalized: StrictBool
+    track_displays: StrictBool = False
     contribute: StrictBool
 
 
@@ -36,6 +37,7 @@ class HiddenRecommendation(BaseModel):
 
 
 class RecommendationSettingsResponse(RecommendationChoices):
+    track_displays: StrictBool
     revision: str = Field(pattern="^[0-9a-f]{64}$")
     collection_enabled: bool
     hidden: list[HiddenRecommendation]

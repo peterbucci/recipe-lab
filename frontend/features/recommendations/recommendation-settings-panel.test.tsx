@@ -21,15 +21,18 @@ const VERSION = "30000000-0000-4000-8000-000000000003";
 const BASE = "/api/my/recommendations";
 const OFF: RecommendationSettings = {
   revision: "a".repeat(64),
-  personalized: false, contribute: false, collection_enabled: true,
+  personalized: false, contribute: false, track_displays: false, collection_enabled: true,
   featured_receipt: null, featured_version_ids: [], hidden: [],
 };
-const ON = {
+const PERSONALIZED = {
   ...OFF, revision: "b".repeat(64), personalized: true,
+};
+const ON = {
+  ...PERSONALIZED, revision: "c".repeat(64), track_displays: true,
   featured_receipt: "receipt", featured_version_ids: [VERSION],
 };
 const PAGE = {
-  page: 1, has_more: true, personalized: true, contribute: false,
+  page: 1, has_more: true, personalized: true, contribute: false, track_displays: true,
   contribution_since: null, updated_at: null, exposures: [], dismissals: [],
 };
 const fetchMock = vi.fn<typeof fetch>();
@@ -64,28 +67,34 @@ afterEach(() => {
 });
 
 describe("recommendation controls", () => {
-  it("keeps both choices independent, submits only confirmed changes and restores focus", async () => {
+  it("allows personalization or contribution alone and restores focus after saving", async () => {
     const user = userEvent.setup();
-    fetchMock.mockResolvedValueOnce(Response.json(ON))
+    fetchMock.mockResolvedValueOnce(Response.json(PERSONALIZED))
       .mockResolvedValueOnce(Response.json({ ...OFF, contribute: true }));
     render(<Fixture />);
     const open = screen.getByRole("button", { name: "Open settings" });
     await user.click(open);
     expect(screen.getByRole("dialog", { name: "For you settings" })).toBeVisible();
-    expect(screen.getByText(/30-day record/)).toBeVisible();
-    const [personalize, share] = screen.getAllByRole("checkbox");
+    const personalize = screen.getByRole("checkbox", { name: "Personalize recipe suggestions" });
+    const track = screen.getByRole("checkbox", { name: "Track recipe displays" });
+    const share = screen.getByRole("checkbox", { name: "Help improve suggestions for everyone" });
     expect(personalize).toHaveFocus();
     expect(personalize).not.toBeChecked();
+    expect(track).not.toBeChecked();
+    expect(track).toBeDisabled();
     expect(share).not.toBeChecked();
     await user.keyboard(" ");
     expect(personalize).toBeChecked();
+    expect(track).toBeEnabled();
+    expect(track).not.toBeChecked();
+    expect(track).toHaveAccessibleDescription(/30 days/);
     expect(share).not.toBeChecked();
-    await user.keyboard("{Tab}{Tab}{Enter}");
+    await user.keyboard("{Tab}{Tab}{Tab}{Enter}");
     expect(open).toHaveFocus();
     expect(fetchMock).toHaveBeenCalledWith(`${BASE}/settings`, expect.objectContaining({
       method: "PUT",
       credentials: "same-origin",
-      body: JSON.stringify({ personalized: true, contribute: false }),
+      body: JSON.stringify({ personalized: true, contribute: false, track_displays: false }),
     }));
     expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("X-CSRF-Token")).toBe("test-token");
     expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("If-Match")).toBe(`"${OFF.revision}"`);
@@ -93,13 +102,58 @@ describe("recommendation controls", () => {
     expect(screen.getByRole("checkbox", { name: /Personalize/ })).toBeChecked();
     await user.keyboard(" {Tab} {Tab}{Enter}");
     expect(fetchMock.mock.calls[1][1]?.body)
-      .toBe(JSON.stringify({ personalized: false, contribute: true }));
-    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get("If-Match")).toBe(`"${ON.revision}"`);
+      .toBe(JSON.stringify({ personalized: false, contribute: true, track_displays: false }));
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get("If-Match")).toBe(`"${PERSONALIZED.revision}"`);
     await user.click(open);
     expect(screen.getByRole("checkbox", { name: /Help improve/ })).toBeChecked();
     await user.keyboard("{Escape}");
     expect(open).toHaveFocus();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("saves a tracking-only change and never restores consent by toggling personalization", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(Response.json(ON))
+      .mockResolvedValueOnce(Response.json(PERSONALIZED));
+    render(<Fixture initial={PERSONALIZED} />);
+    const open = screen.getByText("Open settings");
+    await user.click(open);
+    await user.click(screen.getByRole("checkbox", { name: "Track recipe displays" }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    await user.click(screen.getByText("Save changes"));
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      personalized: true, contribute: false, track_displays: true,
+    });
+
+    await user.click(open);
+    const track = screen.getByRole("checkbox", { name: "Track recipe displays" });
+    const personalize = screen.getByRole("checkbox", { name: /Personalize/ });
+    expect(track).toBeChecked();
+    await user.click(personalize);
+    expect(track).not.toBeChecked();
+    expect(track).toBeDisabled();
+    await user.click(personalize);
+    expect(track).not.toBeChecked();
+    await user.click(screen.getByText("Save changes"));
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+      personalized: true, contribute: false, track_displays: false,
+    });
+  });
+
+  it("allows a member to revoke tracking when the operator has paused collection", async () => {
+    const user = userEvent.setup();
+    const paused = { ...PERSONALIZED, collection_enabled: false };
+    fetchMock.mockResolvedValueOnce(Response.json(paused));
+    render(<Fixture initial={{ ...paused, track_displays: true }} />);
+    await user.click(screen.getByText("Open settings"));
+    const track = screen.getByRole("checkbox", { name: "Track recipe displays" });
+    expect(track).toBeChecked();
+    expect(track).toBeEnabled();
+    await user.click(track);
+    await user.click(screen.getByText("Save changes"));
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      personalized: true, contribute: false, track_displays: false,
+    });
   });
 
   it("keeps unsaved choices on failure, and discards them on Escape", async () => {
@@ -108,9 +162,10 @@ describe("recommendation controls", () => {
     render(<Fixture initial={{ ...OFF, collection_enabled: false }} />);
     const open = screen.getByText("Open settings");
     await user.click(open);
-    expect(screen.queryByText(/30-day record/)).toBeNull();
+    expect(screen.getByText(/Display tracking is unavailable/)).toBeVisible();
     const checkbox = screen.getByRole("checkbox", { name: /Personalize/ });
     await user.click(checkbox);
+    expect(screen.getByRole("checkbox", { name: "Track recipe displays" })).toBeDisabled();
     await user.click(screen.getByText("Save changes"));
     expect(await screen.findByRole("alert")).toHaveTextContent(/try again/i);
     expect(checkbox).toBeChecked();
@@ -119,7 +174,7 @@ describe("recommendation controls", () => {
     expect(screen.getByRole("checkbox", { name: /Personalize/ })).not.toBeChecked();
   });
 
-  it("restores a withdrawn recipe independently while both choices remain off", async () => {
+  it("restores a withdrawn recipe independently while all choices remain off", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
     render(<Fixture initial={{ ...OFF, hidden: [
@@ -204,6 +259,8 @@ describe("recommendation controls", () => {
   it.each([
     { revision: undefined }, { revision: "a".repeat(63) }, { revision: "A".repeat(64) },
     { personalized: "yes" }, { contribute: null }, { collection_enabled: 1 },
+    { track_displays: undefined }, { track_displays: 1 }, { track_displays: false },
+    { personalized: false, featured_receipt: null, featured_version_ids: [] },
     { featured_receipt: "bad token" }, { featured_version_ids: [VERSION, VERSION] },
     { personalized: false }, { collection_enabled: false }, { featured_version_ids: [] },
     { hidden: [{ recipe_id: "../invalid", title: "Private" }] },
@@ -256,7 +313,8 @@ describe("recommendation data export", () => {
     }));
     const data = await exportRecommendationData(ON.revision, new AbortController().signal);
     expect(data).toEqual({
-      personalized: true, contribute: false, updated_at: null, contribution_since: null,
+      personalized: true, contribute: false, track_displays: true,
+      updated_at: null, contribution_since: null,
       exposures: [entry], dismissals: [hidden],
     });
     expect(fetchMock.mock.calls.map(([url]) => url))
@@ -267,8 +325,11 @@ describe("recommendation data export", () => {
     }
   });
 
-  it.each([{ page: 1 }, { updated_at: "2026-11-09T00:00:00Z" }])(
-    "discards all pages if the page number or update time is inconsistent %#", async (delta) => {
+  it.each([
+    { page: 1 }, { updated_at: "2026-11-09T00:00:00Z" },
+    { track_displays: undefined }, { track_displays: "true" }, { track_displays: false },
+  ])(
+    "discards all pages on inconsistent pagination, update time or consent %#", async (delta) => {
       fetchMock.mockResolvedValueOnce(Response.json(PAGE))
         .mockResolvedValueOnce(Response.json({ ...PAGE, page: 2, has_more: false, ...delta }));
       await expect(exportRecommendationData(ON.revision, new AbortController().signal)).rejects.toThrow();

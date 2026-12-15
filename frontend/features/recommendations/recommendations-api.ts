@@ -163,6 +163,8 @@ function parseSettings(value: unknown): RecommendationSettings {
     !isRevision(value.revision) ||
     typeof value.personalized !== "boolean" ||
     typeof value.contribute !== "boolean" ||
+    typeof value.track_displays !== "boolean" ||
+    (value.track_displays && !value.personalized) ||
     typeof value.collection_enabled !== "boolean" ||
     !Array.isArray(value.hidden) ||
     !isReceipt(value.featured_receipt) ||
@@ -171,7 +173,7 @@ function parseSettings(value: unknown): RecommendationSettings {
     !value.featured_version_ids.every(isUuid) ||
     new Set(value.featured_version_ids).size !== value.featured_version_ids.length ||
     (value.featured_receipt === null) !== (value.featured_version_ids.length === 0) ||
-    (value.featured_receipt && (!value.personalized || !value.collection_enabled))
+    (value.featured_receipt && (!value.track_displays || !value.collection_enabled))
   ) {
     throw new Error("Invalid recommendation settings.");
   }
@@ -189,6 +191,7 @@ function parseSettings(value: unknown): RecommendationSettings {
     revision: value.revision,
     personalized: value.personalized,
     contribute: value.contribute,
+    track_displays: value.track_displays,
     collection_enabled: value.collection_enabled,
     featured_receipt: value.featured_receipt,
     featured_version_ids: value.featured_version_ids,
@@ -201,12 +204,12 @@ export async function fetchRecommendationSettings(signal: AbortSignal) {
 }
 
 export async function updateRecommendationSettings(
-  { personalized, contribute }: Choices,
+  { personalized, contribute, track_displays }: Choices,
   revision: string,
   signal: AbortSignal,
 ) {
   return parseSettings(await request("/settings", signal, {
-    method: "PUT", revision, body: { personalized, contribute },
+    method: "PUT", revision, body: { personalized, contribute, track_displays },
   }));
 }
 
@@ -220,7 +223,7 @@ export async function acknowledgeDisplay(
 }
 
 export async function dismissRecommendation(
-  { receipt, position, recipe_version_id }: RecommendationDisplay,
+  { receipt, position, recipe_version_id }: Omit<Feedback, "reason">,
   signal: AbortSignal,
   reason?: Feedback["reason"],
 ) {
@@ -269,7 +272,7 @@ function dismissal(value: unknown): ExportPage["dismissals"][number] {
 export async function exportRecommendationData(revision: string, signal: AbortSignal) {
   const exposures: ExportPage["exposures"][number][] = [];
   const dismissals: ExportPage["dismissals"][number][] = [];
-  let updatedAt: string | null | undefined;
+  let choices: Omit<ExportPage, "exposures" | "dismissals" | "page" | "has_more"> | undefined;
   // An invalid cursor must not trigger unbounded downloads or silently truncate data.
   for (let page = 1; page <= 100; page++) {
     const data = await request(`/export?page=${page}`, signal, { method: "GET", revision });
@@ -277,23 +280,24 @@ export async function exportRecommendationData(revision: string, signal: AbortSi
       !isRecord(data) || data.page !== page ||
       typeof data.has_more !== "boolean" || typeof data.personalized !== "boolean" ||
       typeof data.contribute !== "boolean" ||
+      typeof data.track_displays !== "boolean" || (data.track_displays && !data.personalized) ||
       (data.updated_at !== null && !timestamp(data.updated_at)) ||
       (data.contribution_since !== null && !timestamp(data.contribution_since)) ||
-      (updatedAt !== undefined && updatedAt !== data.updated_at) ||
+      (choices && (choices.updated_at !== data.updated_at ||
+        choices.personalized !== data.personalized || choices.track_displays !== data.track_displays ||
+        choices.contribute !== data.contribute || choices.contribution_since !== data.contribution_since)) ||
       !Array.isArray(data.exposures) || data.exposures.length > 100 ||
       !Array.isArray(data.dismissals) || data.dismissals.length > 100
     ) {
       throw new Error("Inconsistent recommendation export.");
     }
-    updatedAt = data.updated_at;
+    choices ??= {
+      personalized: data.personalized, contribute: data.contribute, track_displays: data.track_displays,
+      updated_at: data.updated_at, contribution_since: data.contribution_since,
+    };
     exposures.push(...data.exposures.map(exposure));
     dismissals.push(...data.dismissals.map(dismissal));
-    if (!data.has_more) {
-      return {
-        personalized: data.personalized, contribute: data.contribute,
-        updated_at: updatedAt, contribution_since: data.contribution_since, exposures, dismissals,
-      };
-    }
+    if (!data.has_more) return { ...choices, exposures, dismissals };
   }
   throw new Error("Recommendation export exceeded the download limit.");
 }

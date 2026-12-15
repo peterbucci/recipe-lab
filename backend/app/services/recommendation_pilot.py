@@ -3,7 +3,7 @@
 import base64
 import hashlib
 import hmac
-from datetime import timedelta
+from datetime import datetime
 from secrets import token_hex
 from typing import Literal
 from uuid import UUID, uuid4
@@ -25,6 +25,7 @@ from app.models import (
     RecommendationExposure,
     RecommendationSettings,
 )
+from app.models.recommendation_pilot import RECEIPT_TTL
 from app.repositories.recipes import list_public_current_recipe_versions_in_order
 from app.repositories.recommendation_pilot import (
     displayed_position,
@@ -43,7 +44,6 @@ from app.schemas.recommendations import (
 from app.services.auth import utc_now
 from app.services.recommendation_scoring import BASELINE_STRATEGY
 
-RECEIPT_TTL = timedelta(minutes=15)
 type Strategy = Literal["baseline-v1", "featured-v1"]
 
 
@@ -84,7 +84,8 @@ class _Receipt(BaseModel):
     artifact_version: Strategy
     policy: Literal["local-v1"] = "local-v1"
     versions: tuple[UUID, ...] = Field(min_length=1, max_length=MEMBER_RECOMMENDATION_LIMIT)
-    expires: int
+    issued_at: datetime
+    allow_display: bool
 
 
 def _signature(member: RecommendationSettings, payload: bytes) -> bytes:
@@ -96,14 +97,21 @@ def _signature(member: RecommendationSettings, payload: bytes) -> bytes:
     )
 
 
+def _tracking_enabled(member: RecommendationSettings, settings: ResearchSettings) -> bool:
+    return (
+        member.personalized and member.track_displays and settings.recommendation_collection_enabled
+    )
+
+
 def issue_receipt(
     member: RecommendationSettings,
     settings: ResearchSettings,
     strategy: Strategy,
     versions: tuple[UUID, ...],
 ) -> str | None:
-    """Signing is stateless. The first qualifying acknowledgement creates the row."""
-    if not member.personalized or not settings.recommendation_collection_enabled or not versions:
+    """A signed suggestion authorizes explicit feedback without recording a display."""
+    allow_display = _tracking_enabled(member, settings)
+    if not member.personalized or not versions or (strategy == "featured-v1" and not allow_display):
         return None
     # These two deterministic strategies have no separate trained artifact.
     receipt = _Receipt(
@@ -111,7 +119,8 @@ def issue_receipt(
         strategy=strategy,
         artifact_version=strategy,
         versions=versions,
-        expires=int((utc_now() + RECEIPT_TTL).timestamp()),
+        issued_at=utc_now(),
+        allow_display=allow_display,
     )
     payload = base64.urlsafe_b64encode(receipt.model_dump_json().encode())
     return (payload + b"." + _signature(member, payload)).decode("ascii")
@@ -126,7 +135,7 @@ def _verify(member: RecommendationSettings, display: RecommendationDisplay) -> _
     except ValueError as exc:
         raise InvalidDisplay from exc
     if (
-        receipt.expires <= utc_now().timestamp()
+        receipt.issued_at + RECEIPT_TTL <= utc_now()
         or receipt.artifact_version != receipt.strategy
         or display.position >= len(receipt.versions)
         or receipt.versions[display.position] != display.recipe_version_id
@@ -159,12 +168,22 @@ def read_or_update_settings(
     else:
         member = require_current_settings(session, actor, session_id, if_match)
         if member is None:
-            member = RecommendationSettings(user_id=actor, personalized=False, contribute=False)
+            member = RecommendationSettings(
+                user_id=actor, personalized=False, track_displays=False, contribute=False
+            )
             session.add(member)
-        if member.contribute != choices.contribute or member.personalized != choices.personalized:
+        track = choices.personalized and choices.track_displays
+        if track and not member.track_displays and not settings.recommendation_collection_enabled:
+            raise PilotDisabled
+        if (
+            member.contribute != choices.contribute
+            or member.personalized != choices.personalized
+            or member.track_displays != track
+        ):
             if member.contribute != choices.contribute:
                 member.contribution_since = utc_now() if choices.contribute else None
             member.personalized = choices.personalized
+            member.track_displays = track
             member.contribute = choices.contribute
             # Revocation persists across toggling a choice off and back on.
             member.receipt_key = token_hex(32)
@@ -172,7 +191,7 @@ def read_or_update_settings(
 
     featured: tuple[UUID, ...] = ()
     receipt = None
-    if member and member.personalized and settings.recommendation_collection_enabled:
+    if member and _tracking_enabled(member, settings):
         featured = tuple(
             recipe.id
             for recipe in list_public_current_recipe_versions_in_order(session, FEATURED_RECIPE_IDS)
@@ -182,6 +201,7 @@ def read_or_update_settings(
         revision=_revision(session_id, member),
         personalized=member.personalized if member else False,
         contribute=member.contribute if member else False,
+        track_displays=member.track_displays if member else False,
         collection_enabled=settings.recommendation_collection_enabled,
         hidden=[
             HiddenRecommendation(recipe_id=recipe_id, title=title)
@@ -192,54 +212,32 @@ def read_or_update_settings(
     )
 
 
-def record_display_or_feedback(
-    session: Session,
-    actor: UUID,
-    settings: ResearchSettings,
-    display: RecommendationDisplay,
-) -> None:
-    member = personal_settings(session, actor, settings)
-    if not settings.recommendation_collection_enabled or member is None:
-        raise PilotDisabled
+def _verified_suggestion(
+    session: Session, member: RecommendationSettings, display: RecommendationDisplay
+) -> _Receipt:
     receipt = _verify(member, display)
     version = display.recipe_version_id
     if version not in current_public_recommendation_ids(session, (version,)):
         raise InvalidDisplay
-    exposure = displayed_position(session, actor, receipt.id, display.position)
-    if isinstance(display, RecommendationFeedback):
-        if (
-            receipt.strategy != BASELINE_STRATEGY
-            or exposure is None
-            or exposure.recipe_version_id != version
-            or exposure.undone_at is not None
-        ):
-            raise InvalidDisplay
-        stable_id = session.scalar(
-            select(RecipeEdition.recipe_id).where(RecipeEdition.recipe_version_id == version)
-        )
-        if stable_id is None:
-            raise InvalidDisplay
-        previous = session.get(RecommendationDismissal, (actor, stable_id))
-        if previous is not None:
-            if previous.recipe_version_id != version or previous.reason != display.reason:
-                raise InvalidDisplay
-            return
-        session.add(
-            RecommendationDismissal(
-                user_id=actor,
-                recipe_id=stable_id,
-                recipe_version_id=version,
-                reason=display.reason,
-                dismissed_at=utc_now(),
-            )
-        )
-    elif exposure is None:
+    return receipt
+
+
+def record_display(
+    session: Session, actor: UUID, settings: ResearchSettings, display: RecommendationDisplay
+) -> None:
+    member = personal_settings(session, actor, settings)
+    if member is None or not _tracking_enabled(member, settings):
+        raise PilotDisabled
+    receipt = _verified_suggestion(session, member, display)
+    if not receipt.allow_display:
+        raise InvalidDisplay
+    if displayed_position(session, actor, receipt.id, display.position) is None:
         session.add(
             RecommendationExposure(
                 user_id=actor,
                 receipt_id=receipt.id,
                 position=display.position,
-                recipe_version_id=version,
+                recipe_version_id=display.recipe_version_id,
                 strategy=receipt.strategy,
                 artifact_version=receipt.artifact_version,
                 policy=receipt.policy,
@@ -247,6 +245,38 @@ def record_display_or_feedback(
                 displayed_at=utc_now(),
             )
         )
+
+
+def record_dismissal(
+    session: Session, actor: UUID, settings: ResearchSettings, feedback: RecommendationFeedback
+) -> None:
+    member = personal_settings(session, actor, settings)
+    if member is None:
+        raise PilotDisabled
+    receipt = _verified_suggestion(session, member, feedback)
+    if receipt.strategy != BASELINE_STRATEGY:
+        raise InvalidDisplay
+    version = feedback.recipe_version_id
+    stable_id = session.scalar(
+        select(RecipeEdition.recipe_id).where(RecipeEdition.recipe_version_id == version)
+    )
+    if stable_id is None:
+        raise InvalidDisplay
+    dismissal = session.get(RecommendationDismissal, (actor, stable_id), with_for_update=True)
+    if dismissal is None:
+        dismissal = RecommendationDismissal(user_id=actor, recipe_id=stable_id)
+        session.add(dismissal)
+    elif dismissal.restored_at is None:
+        if dismissal.recipe_version_id != version or dismissal.reason != feedback.reason:
+            raise InvalidDisplay
+        return
+    elif receipt.issued_at <= dismissal.restored_at:
+        # A delayed click from any pre-Undo tab cannot hide the recipe again.
+        raise InvalidDisplay
+    dismissal.recipe_version_id = version
+    dismissal.reason = feedback.reason
+    dismissal.dismissed_at = utc_now()
+    dismissal.restored_at = None
 
 
 def undo_dismissal(

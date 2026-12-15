@@ -587,6 +587,7 @@ def test_recovery_does_not_restore_stale_pilot_opt_ins_or_undone_dismissals(
                 RecommendationSettings(
                     user_id=ACTIVE_USER_ID,
                     personalized=True,
+                    track_displays=True,
                     contribute=True,
                     contribution_since=DELETED_AT,
                 ),

@@ -413,7 +413,9 @@ For the [synthetic walkthrough](../recommendations.md#try-the-shelf-locally), se
 
 **Owner** is the backend. The default is `0` (off).
 
-Use `1` only for the [isolated synthetic walkthrough](../recommendations.md#choices-and-enrollment). Collection also requires local mode, the member experiment, a disabled sandbox and the signed-in member's personalization choice. Disabling collection stops receipt issuance, acknowledgements and new dismissals. Personal suggestions and the independent contribution choice still work. Run the [retention command](../recommendations.md#retention-and-comparison) even with collection off.
+Use `1` only for the [isolated synthetic walkthrough](../recommendations.md#choices-and-enrollment). Collection requires local mode, the member experiment, a disabled sandbox and the signed-in member's consent to both personalization and **Track recipe displays**. The API reports operator availability as `collection_enabled` and the member's saved choice as `track_displays`.
+
+Setting this flag to `0` stops new display acknowledgements and Featured receipts. It preserves saved choices. Members can still revoke tracking, dismiss a **For you** suggestion, undo a dismissal or restore hidden recipes. Run the [retention command](../recommendations.md#retention-and-comparison) even with collection off.
 
 ## `RECOMMENDATION_MAX_CANDIDATES`
 

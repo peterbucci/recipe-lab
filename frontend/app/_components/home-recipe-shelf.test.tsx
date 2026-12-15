@@ -27,11 +27,11 @@ const request = vi.fn<typeof fetch>();
 const settingsRequest = vi.fn<typeof fetch>();
 const settings = {
   revision: "a".repeat(64),
-  personalized: true, contribute: false, collection_enabled: false,
+  personalized: true, contribute: false, track_displays: false, collection_enabled: false,
   hidden: [], featured_receipt: null, featured_version_ids: [],
 };
 const tracked = {
-  ...settings, collection_enabled: true,
+  ...settings, collection_enabled: true, track_displays: true,
   featured_receipt: "featured", featured_version_ids: [featured.items[0].id],
 };
 const empty = () => new Response(null, { status: 204 });
@@ -39,7 +39,7 @@ const empty = () => new Response(null, { status: 204 });
 function response(
   mode: "disabled" | "featured" | "for_you" = "for_you",
   title = pasta.title,
-  receipt: string | null = null,
+  receipt: string | null = mode === "for_you" ? "ordered" : null,
 ) {
   return Response.json({
     version: 1, receipt,
@@ -399,7 +399,7 @@ describe("Recommendation pilot controls and estimated displays", () => {
     request.mockResolvedValueOnce(response());
     await user.click(forYou());
     expect(await screen.findByText("Garlic Pasta")).toBeVisible();
-    expect(screen.queryByRole("button", { name: /Not interested/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Not interested in Garlic Pasta/ })).toBeVisible();
     await toggle();
     expectFeatured();
     expect(screen.queryByRole("button", { name: "For you" })).not.toBeInTheDocument();
@@ -431,6 +431,78 @@ describe("Recommendation pilot controls and estimated displays", () => {
     expectFeatured();
     expect(screen.queryByRole("button", { name: "For you" })).not.toBeInTheDocument();
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { collection_enabled: false, track_displays: false, contribute: false },
+    { collection_enabled: true, track_displays: false, contribute: false },
+    { collection_enabled: true, track_displays: false, contribute: true },
+    { collection_enabled: false, track_displays: true, contribute: true },
+  ])("dismisses and restores without observing or logging either shelf %o", async (choices) => {
+    const { observers } = captureVisibility();
+    settingsRequest.mockResolvedValueOnce(Response.json({ ...settings, ...choices }));
+    request.mockResolvedValueOnce(response())
+      .mockResolvedValueOnce(empty()).mockResolvedValueOnce(empty());
+    await renderShelf();
+    expect(observers.size).toBe(0);
+    expect(screen.queryByRole("button", { name: /Not interested/ })).not.toBeInTheDocument();
+    await act(async () => { fireEvent.click(forYou()); });
+    expect(observers.size).toBe(0);
+    const dismiss = screen.getByRole("button", { name: "Not interested in Garlic Pasta" });
+    await act(async () => { fireEvent.click(dismiss); });
+    expect(screen.getByText("Recipe hidden")).toBeVisible();
+    expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toEqual({
+      receipt: "ordered", recipe_version_id: pasta.id, position: 0,
+    });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Undo" })); });
+    expect(screen.getByRole("link", { name: pasta.title })).toBeVisible();
+    await advance(2000);
+    expect(request.mock.calls.map(([url]) => url)).toEqual([
+      "/api/my/recommendations?limit=4",
+      "/api/my/recommendations/dismissals",
+      `/api/my/recommendations/dismissals/${pasta.recipe_id}`,
+    ]);
+  });
+
+  it("cancels tracking when consent is withdrawn and still offers feedback on fresh suggestions", async () => {
+    const { observers, show } = captureVisibility();
+    settingsRequest.mockResolvedValueOnce(Response.json(tracked))
+      .mockResolvedValueOnce(Response.json({
+        ...settings, revision: "b".repeat(64), collection_enabled: true,
+      }));
+    request.mockResolvedValueOnce(response())
+      .mockResolvedValueOnce(response("for_you", pasta.title, "fresh"))
+      .mockResolvedValueOnce(empty());
+    await renderShelf();
+    await act(async () => { fireEvent.click(forYou()); });
+    show(1);
+    await advance(900);
+    fireEvent.click(screen.getByRole("button", { name: "For you settings" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Track recipe displays" }));
+    await act(async () => { fireEvent.click(screen.getByText("Save changes")); });
+    expectFeatured();
+    expect(observers.size).toBe(0);
+    await act(async () => { fireEvent.click(forYou()); });
+    expect(observers.size).toBe(0);
+    await advance(2000);
+    expect(request).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Not interested in Garlic Pasta/ }));
+    });
+    expect(request.mock.calls[2][0]).toBe("/api/my/recommendations/dismissals");
+    expect(JSON.parse(String(request.mock.calls[2][1]?.body)).receipt).toBe("fresh");
+  });
+
+  it("still shows an unsigned suggestion without enabling feedback or display logging", async () => {
+    const { observers } = captureVisibility();
+    settingsRequest.mockResolvedValueOnce(Response.json(tracked));
+    request.mockResolvedValueOnce(response("for_you", pasta.title, null));
+    await renderShelf();
+    await act(async () => { fireEvent.click(forYou()); });
+    expect(screen.getByRole("link", { name: pasta.title })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Not interested/ })).not.toBeInTheDocument();
+    expect(observers.size).toBe(0);
+    expect(request).toHaveBeenCalledOnce();
   });
 
   it("never acknowledges stale Featured positions or collects while disabled", async () => {
@@ -543,7 +615,26 @@ describe("Recommendation pilot controls and estimated displays", () => {
     expect(screen.queryByRole("link", { name: pasta.title })).not.toBeInTheDocument();
   });
 
-  it("acknowledges only the focused position, hides that stable recipe, and offers Undo in place", async () => {
+  it("allows immediate dismissal even when display collection fails", async () => {
+    const { show } = captureVisibility();
+    settingsRequest.mockResolvedValueOnce(Response.json(tracked));
+    request.mockResolvedValueOnce(response())
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(empty());
+    await renderShelf();
+    await act(async () => { fireEvent.click(forYou()); });
+    const dismiss = screen.getByRole("button", { name: /Not interested in Garlic Pasta/ });
+    show(1);
+    await advance(1000);
+    expect(request.mock.calls[1][0]).toBe("/api/my/recommendations/displays");
+    await act(async () => { fireEvent.click(dismiss); });
+    expect(request.mock.calls[2][0]).toBe("/api/my/recommendations/dismissals");
+    expect(screen.getByText("Recipe hidden")).toBeVisible();
+    await advance(2000);
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it("acknowledges only the focused position and allows feedback while it is pending", async () => {
     const { show } = captureVisibility();
     settingsRequest.mockResolvedValueOnce(Response.json(tracked));
     const confirmation = Promise.withResolvers<Response>();
@@ -567,12 +658,12 @@ describe("Recommendation pilot controls and estimated displays", () => {
     expect(request).toHaveBeenCalledTimes(2);
     const evidence = { receipt: "ordered", recipe_version_id: pasta.id, position: 1 };
     expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toEqual(evidence);
-    expect(screen.queryByRole("button", { name: /Not interested/ })).not.toBeInTheDocument();
-    await act(async () => confirmation.resolve(empty()));
+    expect(screen.getAllByRole("button", { name: /Not interested/ })).toHaveLength(2);
     const dismiss = screen.getByRole("button", { name: /Not interested in Garlic Pasta/ });
     await act(async () => { dismiss.focus(); fireEvent.click(dismiss); });
     expect(request.mock.calls[2][0]).toBe("/api/my/recommendations/dismissals");
     expect(JSON.parse(String(request.mock.calls[2][1]?.body))).toEqual(evidence);
+    await act(async () => confirmation.resolve(empty()));
     expect(link).not.toBeInTheDocument();
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
     const undo = screen.getByRole("button", { name: "Undo" });
@@ -583,7 +674,8 @@ describe("Recommendation pilot controls and estimated displays", () => {
     expect(new Headers(request.mock.calls[3][1]?.headers).get("If-Match"))
       .toBe(`"${tracked.revision}"`);
     expect(screen.getByRole("link", { name: "Garlic Pasta" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: /Not interested/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Not interested in Garlic Pasta/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Not interested in Garlic Chicken/ })).toBeVisible();
   });
 
   it.each([[503, 2], [409, 1]])("bounds retries for HTTP %i", async (status, calls) => {
