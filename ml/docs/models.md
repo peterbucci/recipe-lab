@@ -51,8 +51,11 @@ cancelled cell is removed. An unobserved item is unknown, not negative.
 point-in-time state from snapshot events and calls the same database-free
 scorer used by the research preview (`GET /api/recommendations`) and the
 [local member experiment](../../docs/recommendations.md#current-product-status)
-(`GET /api/my/recommendations`). The offline comparison uses the full eligible
-catalog and does not apply the member shelf's explanation filter.
+(`GET /api/my/recommendations`). The `run` command ranks the full eligible
+catalog. The [v4 replay](evaluation.md#bounded-retrieval-replay) compares this
+catalog with the bounded shortlist while holding the profile and score
+normalization fixed. Both comparisons precede the member shelf's explanation
+filter.
 
 ### Global score
 

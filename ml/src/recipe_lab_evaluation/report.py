@@ -80,7 +80,7 @@ class EvaluationReport:
     limitations: tuple[str, ...]
 
 
-def _metrics_document(metrics: MetricsAtK) -> dict[str, object]:
+def metrics_document(metrics: MetricsAtK) -> dict[str, object]:
     return {
         "k": metrics.k,
         "support": {
@@ -186,7 +186,7 @@ def report_to_document(report: EvaluationReport) -> dict[str, object]:
                     "artifact": (
                         dict(sorted(model.artifact.items())) if model.artifact is not None else None
                     ),
-                    "metrics": [_metrics_document(metrics) for metrics in model.metrics],
+                    "metrics": [metrics_document(metrics) for metrics in model.metrics],
                     "deltas_vs_baseline": [
                         _deltas_document(deltas) for deltas in model.deltas_vs_baseline
                     ],

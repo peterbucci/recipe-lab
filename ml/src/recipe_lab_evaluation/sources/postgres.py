@@ -11,12 +11,14 @@ from sqlalchemy.engine import Connection, make_url
 from sqlalchemy.exc import ArgumentError
 
 from ..dataset import (
-    SNAPSHOT_SCHEMA_VERSION,
+    ELIGIBILITY_POLICY_VERSION,
+    V4_SNAPSHOT_SCHEMA_VERSION,
     DeclaredChangeReason,
     EvaluationSnapshot,
     MeasureKind,
     QualitativeMeasure,
     RecipeRelationKind,
+    SnapshotEligibility,
     SnapshotEvent,
     SnapshotIngredientMeasure,
     SnapshotRecipe,
@@ -25,9 +27,20 @@ from ..dataset import (
 )
 
 type EventType = Literal["view", "save", "rating", "fork"]
+type _Projection = tuple[
+    tuple[SnapshotRecipe, ...], tuple[SnapshotEvent, ...], tuple[SnapshotEligibility, ...]
+]
 
-_ELIGIBLE_RECIPE_VERSIONS_CTE = """
-    WITH eligible_recipe_versions AS (
+_EXPORT_LIMITATIONS = (
+    "Synthetic demo accounts only. Events are restricted to the current contribution window.",
+    "Edition order and publication times reconstruct succession. Missing historical visibility "
+    "and content no longer public at export are excluded, even if once recommendable.",
+)
+
+# A feature may describe a readable historical source or a later holdout edition.
+# Only this projection can read content. An absent audit at the boundary fails closed.
+_EXPORTABLE_VERSIONS_CTE = """
+    WITH exportable_versions AS (
         SELECT version.id
         FROM recipe_versions AS version
         JOIN recipe_version_publications AS publication
@@ -36,18 +49,42 @@ _ELIGIBLE_RECIPE_VERSIONS_CTE = """
             ON edition.recipe_version_id = version.id
         WHERE publication.state = 'published'
             AND (
-                publication.published_at > :cutoff
+                publication.published_at >= :cutoff
                 OR (
                     SELECT visibility.state
                     FROM recipe_version_visibility_events AS visibility
                     WHERE visibility.recipe_version_id = version.id
-                        AND visibility.occurred_at <= :cutoff
+                        AND visibility.occurred_at < :cutoff
                     ORDER BY visibility.occurred_at DESC, visibility.id DESC
                     LIMIT 1
                 ) = 'published'
             )
     )
 """
+
+
+# Pick the last edition *before* testing readability. Neither today's pointer nor
+# the last still-readable feature can tell us which edition was current then.
+_CUTOFF_ELIGIBILITY = (
+    _EXPORTABLE_VERSIONS_CTE
+    + """
+    , current_at_cutoff AS (
+        SELECT DISTINCT ON (edition.recipe_id)
+            edition.recipe_version_id, edition.recipe_id, edition.lineage_id
+        FROM recipe_editions AS edition
+        JOIN recipe_version_publications AS publication
+            ON publication.recipe_version_id = edition.recipe_version_id
+        WHERE publication.published_at < :cutoff
+        ORDER BY edition.recipe_id, edition.edition_number DESC
+    )
+    SELECT current_at_cutoff.recipe_version_id, current_at_cutoff.recipe_id,
+           current_at_cutoff.lineage_id, exportable.id IS NOT NULL
+    FROM current_at_cutoff
+    LEFT JOIN exportable_versions AS exportable
+        ON exportable.id = current_at_cutoff.recipe_version_id
+    ORDER BY current_at_cutoff.recipe_id
+"""
+)
 
 
 class SnapshotExportError(RuntimeError):
@@ -136,7 +173,7 @@ def _extract_from_connection(
     connection: Connection,
     *,
     cutoff: datetime,
-) -> tuple[tuple[SnapshotRecipe, ...], tuple[SnapshotEvent, ...]]:
+) -> _Projection:
     # Bind this prohibition to persisted provenance, even if an operator renames
     # or restores the database with a different URL or application configuration.
     generation_table = connection.execute(
@@ -147,14 +184,35 @@ def _extract_from_connection(
         and connection.execute(text("SELECT EXISTS (SELECT 1 FROM sandbox_generations)")).scalar()
     ):
         raise SnapshotExportError("Portfolio sandbox data cannot be exported for research.")
+    # Until RCP-57, decline the entire database, including any deleted member's
+    # retained publications. Consent and a synthetic-looking dataset name cannot
+    # authorize a retained member snapshot.
+    if connection.execute(
+        text("SELECT EXISTS (SELECT 1 FROM users WHERE account_kind NOT IN ('demo', 'system'))")
+    ).scalar():
+        raise SnapshotExportError(
+            "Member data cannot be exported. Use an isolated synthetic demo database."
+        )
     parameters = {"cutoff": cutoff}
+    eligibility = tuple(
+        SnapshotEligibility(
+            recipe_version_id=version_id,
+            recipe_id=recipe_id,
+            lineage_id=lineage_id,
+            recommendable=recommendable,
+        )
+        for version_id, recipe_id, lineage_id, recommendable in connection.execute(
+            text(_CUTOFF_ELIGIBILITY), parameters
+        )
+    )
     recipe_rows = connection.execute(
         text(
-            _ELIGIBLE_RECIPE_VERSIONS_CTE
+            _EXPORTABLE_VERSIONS_CTE
             + """
             SELECT
                 version.id,
                 edition.recipe_id,
+                edition.lineage_id,
                 version.created_at,
                 publication.published_at,
                 version.title,
@@ -162,8 +220,20 @@ def _extract_from_connection(
                 edition.edition_number,
                 version.parent_version_id,
                 edition.previous_recipe_version_id,
-                edition.declared_change_reason
-            FROM eligible_recipe_versions AS eligible
+                edition.declared_change_reason,
+                ARRAY(
+                    SELECT category.recipe_category_id
+                    FROM recipe_version_categories AS category
+                    WHERE category.recipe_version_id = version.id
+                    ORDER BY category.recipe_category_id
+                ),
+                ARRAY(
+                    SELECT DISTINCT action.action_type_id
+                    FROM recipe_instruction_actions AS action
+                    WHERE action.recipe_version_id = version.id
+                    ORDER BY action.action_type_id
+                )
+            FROM exportable_versions AS eligible
             JOIN recipe_versions AS version ON version.id = eligible.id
             JOIN recipe_version_publications AS publication
                 ON publication.recipe_version_id = version.id
@@ -176,7 +246,7 @@ def _extract_from_connection(
     ).all()
     ingredient_rows = connection.execute(
         text(
-            _ELIGIBLE_RECIPE_VERSIONS_CTE
+            _EXPORTABLE_VERSIONS_CTE
             + """
             SELECT
                 ingredient.recipe_version_id,
@@ -189,7 +259,7 @@ def _extract_from_connection(
                 ingredient.display_order,
                 ingredient.id
             FROM recipe_version_ingredients AS ingredient
-            JOIN eligible_recipe_versions AS eligible
+            JOIN exportable_versions AS eligible
                 ON eligible.id = ingredient.recipe_version_id
             ORDER BY
                 ingredient.recipe_version_id,
@@ -201,14 +271,14 @@ def _extract_from_connection(
     ).all()
     fingerprint_rows = connection.execute(
         text(
-            _ELIGIBLE_RECIPE_VERSIONS_CTE
+            _EXPORTABLE_VERSIONS_CTE
             + """
             SELECT
                 fingerprint.recipe_version_id,
                 fingerprint.algorithm_version,
                 fingerprint.digest
             FROM recipe_structural_fingerprints AS fingerprint
-            JOIN eligible_recipe_versions AS eligible
+            JOIN exportable_versions AS eligible
                 ON eligible.id = fingerprint.recipe_version_id
             ORDER BY fingerprint.recipe_version_id, fingerprint.algorithm_version
             """
@@ -219,7 +289,7 @@ def _extract_from_connection(
     # database. An unrelated change to personalized serving must not reset it.
     event_rows = connection.execute(
         text(
-            _ELIGIBLE_RECIPE_VERSIONS_CTE
+            _EXPORTABLE_VERSIONS_CTE
             + """
             SELECT
                 event.id,
@@ -233,11 +303,11 @@ def _extract_from_connection(
             FROM preference_events AS event
             JOIN users AS actor ON actor.id = event.user_id
             JOIN recommendation_settings AS settings ON settings.user_id = actor.id
-            JOIN eligible_recipe_versions AS source
+            JOIN exportable_versions AS source
                 ON source.id = event.recipe_version_id
             JOIN recipe_version_publications AS source_publication
                 ON source_publication.recipe_version_id = source.id
-            LEFT JOIN eligible_recipe_versions AS child
+            LEFT JOIN exportable_versions AS child
                 ON child.id = event.related_recipe_version_id
             LEFT JOIN recipe_version_publications AS child_publication
                 ON child_publication.recipe_version_id = child.id
@@ -248,7 +318,7 @@ def _extract_from_connection(
             LEFT JOIN recipe_editions AS child_edition
                 ON child_edition.recipe_version_id = child.id
             WHERE actor.status = 'active'
-                AND actor.account_kind = 'member'
+                AND actor.account_kind = 'demo'
                 AND settings.contribute IS TRUE
                 AND event.occurred_at >= settings.contribution_since
                 AND event.occurred_at >= source_publication.published_at
@@ -308,6 +378,7 @@ def _extract_from_connection(
     for (
         recipe_version_id,
         stable_recipe_id,
+        lineage_id,
         created_at,
         published_at,
         title,
@@ -316,6 +387,8 @@ def _extract_from_connection(
         parent_version_id,
         previous_recipe_version_id,
         declared_change_reason,
+        category_ids,
+        action_type_ids,
     ) in recipe_rows:
         relation_kind, base_recipe_version_id, governed_reason = _recipe_relation(
             recipe_version_id=recipe_version_id,
@@ -328,6 +401,9 @@ def _extract_from_connection(
             SnapshotRecipe(
                 id=recipe_version_id,
                 recipe_id=stable_recipe_id,
+                lineage_id=lineage_id,
+                category_ids=tuple(category_ids),
+                action_type_ids=tuple(action_type_ids),
                 created_at=_utc(created_at, field="recipe created_at"),
                 published_at=_utc(published_at, field="recipe published_at"),
                 title=title,
@@ -363,14 +439,14 @@ def _extract_from_connection(
             related_recipe_version_id,
         ) in event_rows
     )
-    return recipes, events
+    return recipes, events, eligibility
 
 
 def _extract(
     engine: Engine,
     *,
     cutoff: datetime,
-) -> tuple[tuple[SnapshotRecipe, ...], tuple[SnapshotEvent, ...]]:
+) -> _Projection:
     if engine.dialect.name != "postgresql":
         raise SnapshotExportError("snapshot export requires PostgreSQL")
 
@@ -391,7 +467,7 @@ def export_postgres_snapshot(
     cutoff: datetime,
     limitations: tuple[str, ...],
 ) -> EvaluationSnapshot:
-    """Export a privacy-minimized, repeatable-read evaluation snapshot."""
+    """Export a repeatable-read snapshot from an isolated synthetic database."""
 
     if cutoff.tzinfo is None or cutoff.utcoffset() != timedelta(0):
         raise SnapshotExportError("cutoff must include an explicit UTC offset")
@@ -408,14 +484,16 @@ def export_postgres_snapshot(
     except (ArgumentError, ModuleNotFoundError, ValueError) as error:
         raise SnapshotExportError("database URL or driver is invalid") from error
     try:
-        recipes, events = _extract(engine, cutoff=cutoff.astimezone(UTC))
+        recipes, events, eligibility = _extract(engine, cutoff=cutoff.astimezone(UTC))
     finally:
         engine.dispose()
     return create_snapshot(
         dataset_id=dataset_id,
         cutoff=cutoff.astimezone(UTC),
-        limitations=limitations,
+        limitations=(*limitations, *_EXPORT_LIMITATIONS),
         recipes=recipes,
         events=events,
-        schema_version=SNAPSHOT_SCHEMA_VERSION,
+        schema_version=V4_SNAPSHOT_SCHEMA_VERSION,
+        eligibility_policy_version=ELIGIBILITY_POLICY_VERSION,
+        eligibility=eligibility,
     )

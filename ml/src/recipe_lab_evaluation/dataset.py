@@ -17,9 +17,12 @@ from .json_codec import (
     load_json_document,
 )
 
+V4_SNAPSHOT_SCHEMA_VERSION = "recipe-lab-evaluation-snapshot-v4"
+ELIGIBILITY_POLICY_VERSION = "current-at-cutoff-v1"
 SNAPSHOT_SCHEMA_VERSION = "recipe-lab-evaluation-snapshot-v3"
 STRUCTURED_MEASURE_SNAPSHOT_SCHEMA_VERSION = "recipe-lab-evaluation-snapshot-v2"
 LEGACY_SNAPSHOT_SCHEMA_VERSION = "recipe-lab-evaluation-snapshot-v1"
+_GOVERNED_SCHEMAS = frozenset({SNAPSHOT_SCHEMA_VERSION, V4_SNAPSHOT_SCHEMA_VERSION})
 _SNAPSHOT_JSON_LIMITS = JsonDocumentLimits(
     maximum_utf8_bytes=512 * 1024 * 1024,
     maximum_depth=32,
@@ -69,6 +72,9 @@ class SnapshotRecipe:
     declared_change_reason: DeclaredChangeReason | None = None
     published_at: datetime | None = None
     structural_fingerprints: tuple[SnapshotStructuralFingerprint, ...] = ()
+    lineage_id: UUID | None = None
+    category_ids: tuple[UUID, ...] = ()
+    action_type_ids: tuple[UUID, ...] = ()
 
     @property
     def ingredient_ids(self) -> tuple[UUID, ...]:
@@ -77,6 +83,16 @@ class SnapshotRecipe:
         ingredient_ids = {measure.ingredient_id for measure in self.ingredient_measures}
         ingredient_ids.update(self.legacy_ingredient_ids)
         return tuple(sorted(ingredient_ids, key=lambda ingredient_id: ingredient_id.int))
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotEligibility:
+    """Current edition of one stable recipe, including a withheld current edition."""
+
+    recipe_version_id: UUID
+    recipe_id: UUID
+    lineage_id: UUID
+    recommendable: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +116,8 @@ class EvaluationSnapshot:
     recipes: tuple[SnapshotRecipe, ...]
     events: tuple[SnapshotEvent, ...]
     sha256: str
+    eligibility: tuple[SnapshotEligibility, ...] = ()
+    eligibility_policy_version: str | None = None
 
 
 def canonical_json(document: object) -> str:
@@ -153,6 +171,8 @@ def _normalized_document(
     limitations: tuple[str, ...],
     recipes: tuple[SnapshotRecipe, ...],
     events: tuple[SnapshotEvent, ...],
+    eligibility: tuple[SnapshotEligibility, ...],
+    eligibility_policy_version: str | None,
 ) -> dict[str, object]:
     recipes_document: list[dict[str, object]]
     if schema_version == LEGACY_SNAPSHOT_SCHEMA_VERSION:
@@ -213,7 +233,7 @@ def _normalized_document(
             }
             for recipe in recipes
         ]
-    return {
+    document: dict[str, object] = {
         "schema_version": schema_version,
         "dataset_id": dataset_id,
         "cutoff": _timestamp(cutoff),
@@ -237,6 +257,31 @@ def _normalized_document(
             for event in events
         ],
     }
+    if schema_version == V4_SNAPSHOT_SCHEMA_VERSION:
+        for feature, recipe in zip(recipes_document, recipes, strict=True):
+            feature["lineage_id"] = str(recipe.lineage_id)
+            feature["category_ids"] = [str(key) for key in sorted(recipe.category_ids)]
+            feature["action_type_ids"] = [str(key) for key in sorted(recipe.action_type_ids)]
+        document["eligibility_policy_version"] = eligibility_policy_version
+        document["eligibility"] = [
+            {
+                "recipe_version_id": str(row.recipe_version_id),
+                "recipe_id": str(row.recipe_id),
+                "lineage_id": str(row.lineage_id),
+                "recommendable": row.recommendable,
+            }
+            for row in sorted(eligibility, key=lambda row: row.recipe_id)
+        ]
+    elif (
+        eligibility_policy_version is not None
+        or eligibility
+        or any(
+            recipe.lineage_id is not None or recipe.category_ids or recipe.action_type_ids
+            for recipe in recipes
+        )
+    ):
+        raise SnapshotValidationError("eligibility and lineage features require snapshot v4")
+    return document
 
 
 def _object(value: object, *, path: str) -> dict[str, object]:
@@ -303,6 +348,15 @@ def _array(value: object, *, path: str) -> list[object]:
     return cast(list[object], value)
 
 
+def _unique_ids(value: object, *, path: str) -> tuple[UUID, ...]:
+    ids = tuple(
+        _uuid(raw, path=f"{path}[{index}]") for index, raw in enumerate(_array(value, path=path))
+    )
+    if len(ids) != len(set(ids)):
+        raise SnapshotValidationError(f"{path} must not contain duplicates")
+    return tuple(sorted(ids))
+
+
 def _optional_bool(value: object, *, path: str) -> bool | None:
     if value is None or isinstance(value, bool):
         return value
@@ -340,6 +394,8 @@ def _optional_decimal(value: object, *, path: str) -> Decimal | None:
 _TOP_LEVEL_KEYS = frozenset(
     {"schema_version", "dataset_id", "cutoff", "limitations", "recipes", "events"}
 )
+_V4_KEYS = _TOP_LEVEL_KEYS | {"eligibility", "eligibility_policy_version"}
+_ELIGIBILITY_KEYS = frozenset({"recipe_version_id", "recipe_id", "lineage_id", "recommendable"})
 _RECIPE_V1_KEYS = frozenset({"id", "created_at", "title", "version_number", "ingredient_ids"})
 _RECIPE_V2_KEYS = frozenset({"id", "created_at", "title", "version_number", "ingredient_measures"})
 _RECIPE_V3_KEYS = frozenset(
@@ -358,6 +414,13 @@ _RECIPE_V3_KEYS = frozenset(
         "ingredient_measures",
     }
 )
+_RECIPE_V4_KEYS = _RECIPE_V3_KEYS | {"lineage_id", "category_ids", "action_type_ids"}
+_RECIPE_KEYS_BY_SCHEMA = {
+    LEGACY_SNAPSHOT_SCHEMA_VERSION: _RECIPE_V1_KEYS,
+    STRUCTURED_MEASURE_SNAPSHOT_SCHEMA_VERSION: _RECIPE_V2_KEYS,
+    SNAPSHOT_SCHEMA_VERSION: _RECIPE_V3_KEYS,
+    V4_SNAPSHOT_SCHEMA_VERSION: _RECIPE_V4_KEYS,
+}
 _INGREDIENT_MEASURE_KEYS = frozenset(
     {
         "ingredient_id",
@@ -468,6 +531,7 @@ def _parse_structural_fingerprint(
 def _parse_recipe(value: object, index: int, *, schema_version: str) -> SnapshotRecipe:
     path = f"recipes[{index}]"
     item = _object(value, path=path)
+    _exact_keys(item, expected=_RECIPE_KEYS_BY_SCHEMA[schema_version], path=path)
     recipe_id: UUID | None = None
     edition_number: int | None = None
     base_recipe_version_id: UUID | None = None
@@ -475,26 +539,17 @@ def _parse_recipe(value: object, index: int, *, schema_version: str) -> Snapshot
     declared_change_reason: DeclaredChangeReason | None = None
     published_at: datetime | None = None
     structural_fingerprints: tuple[SnapshotStructuralFingerprint, ...] = ()
+    lineage_id: UUID | None = None
+    category_ids: tuple[UUID, ...] = ()
+    action_type_ids: tuple[UUID, ...] = ()
     if schema_version == LEGACY_SNAPSHOT_SCHEMA_VERSION:
-        _exact_keys(item, expected=_RECIPE_V1_KEYS, path=path)
-        ingredient_values = _array(item["ingredient_ids"], path=f"{path}.ingredient_ids")
-        ingredient_ids = tuple(
-            _uuid(raw, path=f"{path}.ingredient_ids[{ingredient_index}]")
-            for ingredient_index, raw in enumerate(ingredient_values)
-        )
-        if len(ingredient_ids) != len(set(ingredient_ids)):
-            raise SnapshotValidationError(f"{path}.ingredient_ids must not contain duplicates")
         ingredient_measures: tuple[SnapshotIngredientMeasure, ...] = ()
-        legacy_ingredient_ids = tuple(
-            sorted(ingredient_ids, key=lambda ingredient_id: ingredient_id.int)
-        )
+        legacy_ingredient_ids = _unique_ids(item["ingredient_ids"], path=f"{path}.ingredient_ids")
     else:
-        expected_keys = (
-            _RECIPE_V2_KEYS
-            if schema_version == STRUCTURED_MEASURE_SNAPSHOT_SCHEMA_VERSION
-            else _RECIPE_V3_KEYS
-        )
-        _exact_keys(item, expected=expected_keys, path=path)
+        if schema_version == V4_SNAPSHOT_SCHEMA_VERSION:
+            lineage_id = _uuid(item["lineage_id"], path=f"{path}.lineage_id")
+            category_ids = _unique_ids(item["category_ids"], path=f"{path}.category_ids")
+            action_type_ids = _unique_ids(item["action_type_ids"], path=f"{path}.action_type_ids")
         ingredient_measures = tuple(
             _parse_ingredient_measure(raw, path=f"{path}.ingredient_measures[{measure_index}]")
             for measure_index, raw in enumerate(
@@ -502,7 +557,7 @@ def _parse_recipe(value: object, index: int, *, schema_version: str) -> Snapshot
             )
         )
         legacy_ingredient_ids = ()
-        if schema_version == SNAPSHOT_SCHEMA_VERSION:
+        if schema_version in _GOVERNED_SCHEMAS:
             recipe_id = _uuid(item["recipe_id"], path=f"{path}.recipe_id")
             edition_number = _integer(
                 item["edition_number"], path=f"{path}.edition_number", minimum=1
@@ -580,6 +635,9 @@ def _parse_recipe(value: object, index: int, *, schema_version: str) -> Snapshot
         relation_kind=relation_kind,
         declared_change_reason=declared_change_reason,
         published_at=published_at,
+        lineage_id=lineage_id,
+        category_ids=category_ids,
+        action_type_ids=action_type_ids,
         structural_fingerprints=tuple(
             sorted(
                 structural_fingerprints,
@@ -650,20 +708,119 @@ def _parse_event(value: object, index: int) -> SnapshotEvent:
     )
 
 
+def _parse_eligibility(value: object, index: int) -> SnapshotEligibility:
+    path = f"eligibility[{index}]"
+    item = _object(value, path=path)
+    _exact_keys(item, expected=_ELIGIBILITY_KEYS, path=path)
+    recommendable = item["recommendable"]
+    if not isinstance(recommendable, bool):
+        raise SnapshotValidationError(f"{path}.recommendable must be a boolean")
+    return SnapshotEligibility(
+        recipe_version_id=_uuid(item["recipe_version_id"], path=f"{path}.recipe_version_id"),
+        recipe_id=_uuid(item["recipe_id"], path=f"{path}.recipe_id"),
+        lineage_id=_uuid(item["lineage_id"], path=f"{path}.lineage_id"),
+        recommendable=recommendable,
+    )
+
+
+def _validate_eligibility(
+    rows: tuple[SnapshotEligibility, ...],
+    features: dict[UUID, SnapshotRecipe],
+    cutoff: datetime,
+) -> None:
+    """Check the declared current editions without guessing from visible features."""
+
+    by_recipe = {row.recipe_id: row for row in rows}
+    by_version = {row.recipe_version_id: row for row in rows}
+    if len(rows) != len(by_recipe) or len(rows) != len(by_version):
+        raise SnapshotValidationError("eligibility must have unique recipe and version IDs")
+    for row in rows:
+        current = features.get(row.recipe_version_id)
+        if not row.recommendable:
+            if current is not None:
+                raise SnapshotValidationError("withheld current edition cannot include features")
+            continue
+        if current is None or current.recipe_id != row.recipe_id:
+            raise SnapshotValidationError("recommendable edition needs matching recipe features")
+        if current.published_at is None or current.published_at >= cutoff:
+            raise SnapshotValidationError("current edition must be published before the cutoff")
+
+    lineage_by_recipe = {row.recipe_id: row.lineage_id for row in rows}
+    versions: set[tuple[UUID, int]] = set()
+    visible_origins: set[UUID] = set()
+    revised_versions: set[UUID] = set()
+    editions = {(r.recipe_id, r.edition_number): r.id for r in features.values()}
+    for recipe in features.values():
+        if (
+            recipe.recipe_id is None
+            or recipe.lineage_id is None
+            or recipe.edition_number is None
+            or recipe.published_at is None
+        ):
+            raise SnapshotValidationError("v4 features require edition and lineage metadata")
+        if lineage_by_recipe.setdefault(recipe.recipe_id, recipe.lineage_id) != recipe.lineage_id:
+            raise SnapshotValidationError("stable recipe has conflicting lineage IDs")
+        key = (recipe.lineage_id, recipe.version_number)
+        if key in versions:
+            raise SnapshotValidationError("lineage and version number must be unique")
+        versions.add(key)
+        if recipe.relation_kind == "original":
+            if recipe.lineage_id in visible_origins:
+                raise SnapshotValidationError("lineage cannot have two original recipes")
+            visible_origins.add(recipe.lineage_id)
+        declared = by_recipe.get(recipe.recipe_id)
+        if recipe.published_at < cutoff:
+            if declared is None:
+                raise SnapshotValidationError("pre-cutoff recipe is missing eligibility")
+            current = features.get(declared.recipe_version_id)
+            if (
+                current is not None
+                and current.edition_number is not None
+                and recipe.edition_number > current.edition_number
+            ):
+                raise SnapshotValidationError("eligibility promotes an older edition")
+        elif recipe.edition_number == 1 and declared is not None:
+            raise SnapshotValidationError("first edition was not published before the cutoff")
+
+        parent_id = recipe.base_recipe_version_id
+        if parent_id is None:
+            continue
+        if recipe.relation_kind == "revision":
+            if parent_id in revised_versions:
+                raise SnapshotValidationError("an edition cannot have two revision successors")
+            revised_versions.add(parent_id)
+            previous = editions.get((recipe.recipe_id, recipe.edition_number - 1))
+            if previous is not None and previous != parent_id:
+                raise SnapshotValidationError("revision must reference the preceding edition")
+        parent = features.get(parent_id)
+        if parent is not None:
+            if parent.lineage_id != recipe.lineage_id:
+                raise SnapshotValidationError("base and child must share a lineage")
+            if parent.version_number >= recipe.version_number or (
+                parent.published_at is not None and parent.published_at > recipe.published_at
+            ):
+                raise SnapshotValidationError("base must precede the child in its lineage")
+        elif parent_id in by_version:
+            # A redacted current parent still has identity, but no feature payload.
+            hidden = by_version[parent_id]
+            if hidden.lineage_id != recipe.lineage_id or (
+                (hidden.recipe_id == recipe.recipe_id) != (recipe.relation_kind == "revision")
+            ):
+                raise SnapshotValidationError("withheld base identity conflicts with child")
+            if recipe.relation_kind == "revision" and recipe.published_at < cutoff:
+                raise SnapshotValidationError("withheld current edition has a pre-cutoff successor")
+
+
 def _parse_snapshot_document(raw: object) -> EvaluationSnapshot:
     document = _object(raw, path="snapshot")
-    _exact_keys(document, expected=_TOP_LEVEL_KEYS, path="snapshot")
+    is_v4 = document.get("schema_version") == V4_SNAPSHOT_SCHEMA_VERSION
+    _exact_keys(document, expected=_V4_KEYS if is_v4 else _TOP_LEVEL_KEYS, path="snapshot")
 
     schema_version = _string(document["schema_version"], path="schema_version")
-    supported_versions = {
-        SNAPSHOT_SCHEMA_VERSION,
-        STRUCTURED_MEASURE_SNAPSHOT_SCHEMA_VERSION,
-        LEGACY_SNAPSHOT_SCHEMA_VERSION,
-    }
-    if schema_version not in supported_versions:
+    if schema_version not in _RECIPE_KEYS_BY_SCHEMA:
         raise SnapshotValidationError(
             f"unsupported schema_version {schema_version!r}; expected "
-            f"one of {sorted(supported_versions)!r}"
+            f"one of {sorted(_RECIPE_KEYS_BY_SCHEMA)!r}"
         )
     dataset_id = _string(document["dataset_id"], path="dataset_id")
     cutoff = _utc_datetime(document["cutoff"], path="cutoff")
@@ -688,7 +845,7 @@ def _parse_snapshot_document(raw: object) -> EvaluationSnapshot:
     recipe_ids = frozenset(recipes_by_id)
     if len(recipe_ids) != len(recipes):
         raise SnapshotValidationError("recipe IDs must be unique")
-    if schema_version == SNAPSHOT_SCHEMA_VERSION:
+    if schema_version in _GOVERNED_SCHEMAS:
         edition_keys = {(recipe.recipe_id, recipe.edition_number) for recipe in recipes}
         if len(edition_keys) != len(recipes):
             raise SnapshotValidationError("stable recipe IDs and edition numbers must be unique")
@@ -720,6 +877,19 @@ def _parse_snapshot_document(raw: object) -> EvaluationSnapshot:
                     f"recipes[{index}] adaptation base belongs to the same stable recipe"
                 )
 
+    eligibility: tuple[SnapshotEligibility, ...] = ()
+    policy = None
+    if is_v4:
+        if document["eligibility_policy_version"] != ELIGIBILITY_POLICY_VERSION:
+            raise SnapshotValidationError("unsupported eligibility_policy_version")
+        policy = ELIGIBILITY_POLICY_VERSION
+        eligibility = tuple(
+            _parse_eligibility(value, index)
+            for index, value in enumerate(_array(document["eligibility"], path="eligibility"))
+        )
+        _validate_eligibility(eligibility, recipes_by_id, cutoff)
+        eligibility = tuple(sorted(eligibility, key=lambda row: row.recipe_id))
+
     events = tuple(
         _parse_event(value, index)
         for index, value in enumerate(_array(document["events"], path="events"))
@@ -736,7 +906,7 @@ def _parse_snapshot_document(raw: object) -> EvaluationSnapshot:
                 f"events[{index}] occurs before its source recipe was created"
             )
         if (
-            schema_version == SNAPSHOT_SCHEMA_VERSION
+            schema_version in _GOVERNED_SCHEMAS
             and source.published_at is not None
             and source.published_at > event.occurred_at
         ):
@@ -755,16 +925,13 @@ def _parse_snapshot_document(raw: object) -> EvaluationSnapshot:
             raise SnapshotValidationError(
                 f"events[{index}] occurs before its fork child was created"
             )
-        if (
-            schema_version == SNAPSHOT_SCHEMA_VERSION
-            and event.related_recipe_version_id is not None
-        ):
+        if schema_version in _GOVERNED_SCHEMAS and event.related_recipe_version_id is not None:
             child = recipes_by_id[event.related_recipe_version_id]
             if child.published_at is not None and child.published_at > event.occurred_at:
                 raise SnapshotValidationError(
                     f"events[{index}] occurs before its fork child was published"
                 )
-        if schema_version == SNAPSHOT_SCHEMA_VERSION and event.event_type == "fork":
+        if schema_version in _GOVERNED_SCHEMAS and event.event_type == "fork":
             child = recipes_by_id[cast(UUID, event.related_recipe_version_id)]
             if (
                 child.relation_kind != "adaptation"
@@ -783,6 +950,8 @@ def _parse_snapshot_document(raw: object) -> EvaluationSnapshot:
         limitations=limitations,
         recipes=normalized_recipes,
         events=normalized_events,
+        eligibility=eligibility,
+        eligibility_policy_version=policy,
     )
     return EvaluationSnapshot(
         schema_version=schema_version,
@@ -791,6 +960,8 @@ def _parse_snapshot_document(raw: object) -> EvaluationSnapshot:
         limitations=limitations,
         recipes=normalized_recipes,
         events=normalized_events,
+        eligibility=eligibility,
+        eligibility_policy_version=policy,
         sha256=hashlib.sha256(canonical_json(normalized_document).encode("utf-8")).hexdigest(),
     )
 
@@ -821,18 +992,23 @@ def load_snapshot(path: str | Path) -> EvaluationSnapshot:
     return _parse_snapshot_document(raw)
 
 
-def validate_snapshot(snapshot: EvaluationSnapshot) -> EvaluationSnapshot:
-    """Validate and normalize an in-memory snapshot without a JSON encode/decode cycle."""
-
-    document = _normalized_document(
+def _snapshot_document(snapshot: EvaluationSnapshot) -> dict[str, object]:
+    return _normalized_document(
         schema_version=snapshot.schema_version,
         dataset_id=snapshot.dataset_id,
         cutoff=snapshot.cutoff,
         limitations=tuple(sorted(snapshot.limitations)),
         recipes=tuple(sorted(snapshot.recipes, key=lambda recipe: recipe.id.int)),
         events=tuple(sorted(snapshot.events, key=lambda event: (event.occurred_at, event.id.int))),
+        eligibility=snapshot.eligibility,
+        eligibility_policy_version=snapshot.eligibility_policy_version,
     )
-    return _parse_snapshot_document(document)
+
+
+def validate_snapshot(snapshot: EvaluationSnapshot) -> EvaluationSnapshot:
+    """Validate and normalize an in-memory snapshot without a JSON encode/decode cycle."""
+
+    return _parse_snapshot_document(_snapshot_document(snapshot))
 
 
 def create_snapshot(
@@ -843,12 +1019,13 @@ def create_snapshot(
     recipes: tuple[SnapshotRecipe, ...],
     events: tuple[SnapshotEvent, ...],
     schema_version: str | None = None,
+    eligibility: tuple[SnapshotEligibility, ...] = (),
+    eligibility_policy_version: str | None = None,
 ) -> EvaluationSnapshot:
     """Create a validated snapshot from trusted extraction records.
 
-    Existing in-memory evaluators that do not yet carry governed publication metadata
-    continue to produce v2 documents. Database exports pass v3 explicitly so missing
-    lineage, fingerprint, or cutoff provenance fails closed rather than being inferred.
+    Existing in-memory evaluators continue to produce v2 and v3 documents.
+    Pass v4 and its policy explicitly. Eligibility cannot be inferred from features.
     """
 
     if any(recipe.legacy_ingredient_ids for recipe in recipes):
@@ -871,12 +1048,10 @@ def create_snapshot(
             else STRUCTURED_MEASURE_SNAPSHOT_SCHEMA_VERSION
         )
     if selected_schema_version not in {
-        SNAPSHOT_SCHEMA_VERSION,
+        *_GOVERNED_SCHEMAS,
         STRUCTURED_MEASURE_SNAPSHOT_SCHEMA_VERSION,
     }:
-        raise SnapshotValidationError(
-            "new snapshots must use the current v3 or structured-measure v2 schema"
-        )
+        raise SnapshotValidationError("new snapshots must use the v4, v3 or v2 schema")
     document = _normalized_document(
         schema_version=selected_schema_version,
         dataset_id=dataset_id,
@@ -884,17 +1059,15 @@ def create_snapshot(
         limitations=tuple(sorted(limitations)),
         recipes=tuple(sorted(recipes, key=lambda recipe: recipe.id.int)),
         events=tuple(sorted(events, key=lambda event: (event.occurred_at, event.id.int))),
+        eligibility=eligibility,
+        eligibility_policy_version=eligibility_policy_version,
     )
     return _parse_snapshot_document(document)
 
 
 def snapshot_to_json(snapshot: EvaluationSnapshot) -> str:
-    document = _normalized_document(
-        schema_version=snapshot.schema_version,
-        dataset_id=snapshot.dataset_id,
-        cutoff=snapshot.cutoff,
-        limitations=tuple(sorted(snapshot.limitations)),
-        recipes=tuple(sorted(snapshot.recipes, key=lambda recipe: recipe.id.int)),
-        events=tuple(sorted(snapshot.events, key=lambda event: (event.occurred_at, event.id.int))),
-    )
-    return canonical_json(document) + "\n"
+    # A caller can construct or replace a dataclass directly. Never emit features
+    # for an ineligible current edition, even if the caller bypassed create_snapshot.
+    if snapshot.schema_version == V4_SNAPSHOT_SCHEMA_VERSION:
+        snapshot = validate_snapshot(snapshot)
+    return canonical_json(_snapshot_document(snapshot)) + "\n"

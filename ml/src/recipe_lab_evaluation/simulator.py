@@ -11,6 +11,7 @@ from typing import Literal
 from uuid import UUID, uuid5
 
 from .dataset import (
+    V4_SNAPSHOT_SCHEMA_VERSION,
     EvaluationSnapshot,
     EventType,
     SnapshotEvent,
@@ -21,14 +22,18 @@ from .dataset import (
     validate_snapshot,
 )
 
+_LEGACY_FORK_ASSUMPTION = (
+    "Fork events are not simulated because the catalog snapshot does not encode recipe "
+    "lineage and ancestry must not be fabricated."
+)
+
 SIMULATION_ASSUMPTIONS = (
     "Profiles are opaque synthetic identifiers and do not represent real people.",
     "Training catalog exposure uses a deterministic round-robin; saves and ratings follow "
     "a fixed ingredient-affinity heuristic rather than observed behavior.",
     "Holdout actions are deliberately positive and unseen before the cutoff so temporal "
     "evaluation plumbing can be exercised.",
-    "Fork events are not simulated because the catalog snapshot does not encode recipe "
-    "lineage and ancestry must not be fabricated.",
+    _LEGACY_FORK_ASSUMPTION,
     "Synthetic readiness is engineering evidence only and is not evidence of recommendation "
     "quality for real users.",
 )
@@ -370,12 +375,18 @@ def _available_catalog_sha256(
     catalog: EvaluationSnapshot,
     available_recipes: tuple[SnapshotRecipe, ...],
 ) -> str:
+    available = {recipe.id for recipe in available_recipes}
     projection = create_snapshot(
         dataset_id=_PROJECTION_DATASET_ID,
         cutoff=catalog.cutoff,
         limitations=(_PROJECTION_LIMITATION,),
         recipes=available_recipes,
         events=(),
+        schema_version=(
+            catalog.schema_version if catalog.schema_version == V4_SNAPSHOT_SCHEMA_VERSION else None
+        ),
+        eligibility=tuple(row for row in catalog.eligibility if row.recipe_version_id in available),
+        eligibility_policy_version=catalog.eligibility_policy_version,
     )
     return projection.sha256
 
@@ -387,8 +398,8 @@ def simulate_preference_cohort(
     """Generate deterministic, privacy-safe typed events from an immutable catalog snapshot.
 
     Catalogs with existing events are rejected so recorded and simulated activity can never be
-    silently combined. Only recipes created before the cutoff receive events; all catalog rows,
-    including future recipes, are retained unchanged in the returned snapshot.
+    silently combined. A v4 catalog restricts generated events to eligible current editions.
+    All catalog rows, including future recipes, are retained unchanged in the returned snapshot.
     """
 
     try:
@@ -400,10 +411,14 @@ def simulate_preference_cohort(
             "catalog snapshot must not contain events; simulated and recorded activity "
             "cannot be mixed"
         )
+    governed = normalized_catalog.schema_version == V4_SNAPSHOT_SCHEMA_VERSION
+    eligible = {
+        row.recipe_version_id for row in normalized_catalog.eligibility if row.recommendable
+    }
     available_recipes = tuple(
         recipe
         for recipe in normalized_catalog.recipes
-        if recipe.created_at < normalized_catalog.cutoff
+        if recipe.created_at < normalized_catalog.cutoff and (not governed or recipe.id in eligible)
     )
     required_items = config.training_items_per_profile + config.holdout_items_per_profile
     if len(available_recipes) < required_items:
@@ -429,7 +444,10 @@ def simulate_preference_cohort(
     run_digest = hashlib.sha256(canonical_json(run_document).encode("utf-8")).hexdigest()
     dataset_id = config.dataset_id or f"recipe-lab-simulated-preferences-v1-{run_digest[:16]}"
 
-    ready_at = max(recipe.created_at for recipe in available_recipes)
+    ready_at = max(
+        (recipe.published_at or recipe.created_at) if governed else recipe.created_at
+        for recipe in available_recipes
+    )
     events = tuple(
         chain(
             _training_events(
@@ -448,11 +466,18 @@ def simulate_preference_cohort(
             ),
         )
     )
-    limitations = tuple(sorted(set(normalized_catalog.limitations).union(SIMULATION_ASSUMPTIONS)))
+    assumptions = set(SIMULATION_ASSUMPTIONS)
+    if governed:
+        assumptions.remove(_LEGACY_FORK_ASSUMPTION)
+        assumptions.add("The simulator does not invent adaptations or new editions.")
+    limitations = tuple(sorted(set(normalized_catalog.limitations).union(assumptions)))
     return create_snapshot(
         dataset_id=dataset_id,
         cutoff=normalized_catalog.cutoff,
         limitations=limitations,
         recipes=normalized_catalog.recipes,
         events=events,
+        schema_version=normalized_catalog.schema_version if governed else None,
+        eligibility=normalized_catalog.eligibility,
+        eligibility_policy_version=normalized_catalog.eligibility_policy_version,
     )
