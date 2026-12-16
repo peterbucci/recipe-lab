@@ -30,6 +30,7 @@ class AnonymousSessionResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: Literal["anonymous"] = "anonymous"
+    demo_available: bool = Field(default=False, exclude_if=lambda available: not available)
 
 
 class AccountCapabilitiesResponse(BaseModel):

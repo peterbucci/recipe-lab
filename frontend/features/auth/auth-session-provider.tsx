@@ -7,12 +7,13 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 
-import { AUTH_SESSION_EXPIRED_EVENT } from "../../shared/api/browser-session";
+import { AUTH_SESSION_EXPIRED_EVENT, bindBrowserSession } from "../../shared/api/browser-session";
 import { type AuthSession, fetchAuthSession, startDemoSession } from "./auth-api";
 import { isAbortError } from "../../shared/api/abort-error";
 import { LoadingButton } from "../../shared/ui/loading-ui";
@@ -63,6 +64,10 @@ export function AuthSessionProvider({
     initialSession?.status === "authenticated" ? initialSession.user.id : null,
   );
   const interruptedUserIdRef = useRef<string | null>(null);
+
+  const visitorId = state.phase === "ready" && state.session.status === "authenticated"
+    && state.session.temporary ? state.session.user.id : null;
+  useLayoutEffect(() => visitorId ? bindBrowserSession() : undefined, [visitorId]);
 
   const applySession = useCallback((session: AuthSession) => {
     activeAuthenticatedUserIdRef.current =
@@ -260,7 +265,8 @@ function sessionRecoveryMessage(
 export function SessionRecoveryNotice() {
   const pathname = usePathname();
   const { recoverSession, sessionExpired, state } = useAuthSession();
-  const sameTabSignIn = isDraftCreationRoute(pathname);
+  const temporary = state.phase === "ready" && state.session.status !== "anonymous" && state.session.temporary;
+  const sameTabSignIn = !temporary && isDraftCreationRoute(pathname);
   const [checking, setChecking] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [feedback, setFeedback] = useState<SessionRecoveryFeedback>(null);
@@ -327,17 +333,16 @@ export function SessionRecoveryNotice() {
   }
 
   const returnTo = pathname || "/recipes";
-  const signInHref = `/sign-in?${new URLSearchParams({ return_to: returnTo }).toString()}`;
-  const temporary = state.phase === "ready" && state.session.status !== "anonymous" && state.session.temporary;
+  const signInHref = temporary ? "/sign-in" : `/sign-in?${new URLSearchParams({ return_to: returnTo }).toString()}`;
   const message = temporary
     ? "Temporary identities cannot be recovered after sign-out or expiry. Starting fresh will not transfer this draft or restore old work. You can keep this tab open to read your unsaved changes."
     : sessionRecoveryMessage(feedback, sameTabSignIn);
 
   if (dismissed) {
     return (
-      <aside className="session-recovery" role="status" aria-label="Sign-in paused">
+      <aside className="session-recovery" role="status" aria-label={temporary ? "Demo ended" : "Sign-in paused"}>
         <div className="session-recovery__inner">
-          <span>Sign-in is still required before saving. Your work remains in this tab.</span>
+          <span>{temporary ? "This visit has ended. You can still read your work in this tab." : "Sign-in is still required before saving. Your work remains in this tab."}</span>
           <button
             className="button button--secondary"
             type="button"
@@ -346,7 +351,7 @@ export function SessionRecoveryNotice() {
               window.setTimeout(() => noticeRef.current?.focus(), 0);
             }}
           >
-            Resume sign-in
+            {temporary ? "Show demo options" : "Resume sign-in"}
           </button>
         </div>
       </aside>
@@ -363,7 +368,7 @@ export function SessionRecoveryNotice() {
     >
       <div className="session-recovery__inner">
         <div className="session-recovery__copy">
-          <strong id="session-recovery-title">Your session expired. Your work is still here.</strong>
+          <strong id="session-recovery-title">{temporary ? "Your demo visit has ended." : "Your session expired. Your work is still here."}</strong>
           <span>{message}</span>
         </div>
         <div className="session-recovery__actions">
@@ -373,7 +378,7 @@ export function SessionRecoveryNotice() {
             target={sameTabSignIn ? undefined : "_blank"}
             rel={sameTabSignIn ? undefined : "noopener noreferrer"}
             onClick={
-              sameTabSignIn
+              sameTabSignIn || temporary
                 ? undefined
                 : () => {
                     recoveryStartedRef.current = true;
@@ -381,11 +386,11 @@ export function SessionRecoveryNotice() {
                   }
             }
           >
-            {sameTabSignIn ? "Continue to sign in" : "Sign in in a new tab"}
+            {temporary ? "Open demo in a new tab" : sameTabSignIn ? "Continue to sign in" : "Sign in in a new tab"}
           </a>
           {sameTabSignIn ? null : (
             <>
-              <LoadingButton
+              {temporary ? null : <LoadingButton
                 className="button button--secondary"
                 type="button"
                 pending={checking}
@@ -393,7 +398,7 @@ export function SessionRecoveryNotice() {
                 onClick={() => void checkRecovery()}
               >
                 Check sign-in
-              </LoadingButton>
+              </LoadingButton>}
               <button
                 className="button button--quiet"
                 type="button"
@@ -403,7 +408,7 @@ export function SessionRecoveryNotice() {
                   window.setTimeout(restorePreviousFocus, 0);
                 }}
               >
-                Keep editing for now
+                {temporary ? "Stay on this page" : "Keep editing for now"}
               </button>
             </>
           )}

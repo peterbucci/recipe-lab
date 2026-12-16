@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AUTH_SESSION_EXPIRED_EVENT, CSRF_COOKIE_NAME } from "./browser-session";
+import { AUTH_SESSION_EXPIRED_EVENT, bindBrowserSession, CSRF_COOKIE_NAME } from "./browser-session";
 import { browserApiRequest } from "./browser";
 import { ApiTransportError, type PublicApiErrorContract } from "./core";
 
@@ -27,6 +27,26 @@ afterEach(() => {
 });
 
 describe("same-origin browser API transport", () => {
+  it("drops a delayed read and prevents further reads when the bound session changes", async () => {
+    const release = bindBrowserSession();
+    const request = vi.fn<typeof fetch>().mockImplementationOnce(async () => {
+      document.cookie = `${CSRF_COOKIE_NAME}=different-token; Path=/`;
+      return Response.json({ items: [] });
+    });
+    vi.stubGlobal("fetch", request);
+    const read = () => browserApiRequest("/api/recipe-drafts", {
+      kind: "query",
+      errorContract: ERROR_CONTRACT,
+    });
+    try {
+      await expect(read()).rejects.toMatchObject({ status: 401, reason: "invalid_response" });
+      await expect(read()).rejects.toMatchObject({ status: 401, reason: "not_sent" });
+      expect(request).toHaveBeenCalledOnce();
+    } finally {
+      release();
+    }
+  });
+
   it("merges protected mutation headers with fixed browser request behavior", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()

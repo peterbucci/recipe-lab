@@ -9,8 +9,11 @@ import {
 } from "../../shared/api/core";
 
 import {
+  assertSessionUnchanged,
+  CSRF_COOKIE_NAME,
   memberMutationHeaders as browserMemberMutationHeaders,
   notifySessionExpired,
+  readCookie,
 } from "../../shared/api/browser-session";
 
 type AccountSessionOperation =
@@ -31,6 +34,7 @@ export type AccountCapabilities = NonNullable<
 
 export interface AnonymousAuthSession {
   status: "anonymous";
+  demo_available?: boolean;
 }
 
 export interface OnboardingAuthSession {
@@ -132,7 +136,9 @@ export function parseAuthSession(value: unknown): AuthSession {
   }
 
   if (value.status === "anonymous") {
-    return { status: "anonymous" };
+    return value.demo_available === true
+      ? { status: "anonymous", demo_available: true }
+      : { status: "anonymous" };
   }
 
   const user = parseUser(value.user);
@@ -255,7 +261,7 @@ function parseValidationIssues(value: unknown): ApiValidationIssue[] {
 
 function safeAuthErrorMessage(status: number, code: string): string {
   if (code === "demo_entry_expired" || code === "demo_generation_changed") {
-    return "This demo session has ended. Reload the page to start fresh; previous work cannot be restored.";
+    return "This demo visit has ended. Check the latest demo options to start fresh.";
   }
   if (code === "demo_unavailable" || code === "sandbox_unavailable") {
     return "The demo is unavailable or resetting. Please try again later.";
@@ -363,12 +369,18 @@ export async function authRequest(
 export async function fetchAuthSession(
   signal?: AbortSignal,
 ): Promise<AuthSession> {
+  const before = readCookie(CSRF_COOKIE_NAME);
   const response = await authRequest("/api/auth/session", {
     kind: "query",
     method: "GET",
     signal,
   });
-  return parseAuthSession(response.data);
+  const session = parseAuthSession(response.data);
+  // A delayed read from the previous visit must never bind the new cookie.
+  if (session.status !== "anonymous" && session.temporary) {
+    assertSessionUnchanged(before, true);
+  }
+  return session;
 }
 
 export function memberMutationHeaders(): Record<string, string> {
@@ -437,20 +449,32 @@ export async function startDemoSession(generation: string, signal: AbortSignal):
       const key = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       pendingDemoEntry = { generation, key };
     }
-    const { data } = await authRequest("/api/auth/demo", {
-      kind: "mutation", method: "POST", signal,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ entry_key: pendingDemoEntry.key, generation_id: generation }),
-    });
-    const session = parseAuthSession(data);
-    if (session.status === "anonymous") throw new AuthApiError("Demo entry was not confirmed.", 502);
-    pendingDemoEntry = null;
-    return session;
+    try {
+      const { data } = await authRequest("/api/auth/demo", {
+        kind: "mutation", method: "POST", signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entry_key: pendingDemoEntry.key, generation_id: generation }),
+      });
+      const session = parseAuthSession(data);
+      if (session.status === "anonymous") throw new AuthApiError("Demo entry was not confirmed.", 502);
+      pendingDemoEntry = null;
+      return session;
+    } catch (error) {
+      // A lost response can be retried with its original key. A revoked
+      // visit cannot, even if the sandbox generation is still the same.
+      if (error instanceof AuthApiError &&
+          (error.code === "demo_entry_expired" || error.code === "demo_generation_changed")) {
+        pendingDemoEntry = null;
+      }
+      throw error;
+    }
   });
 }
 
 export async function signOut(): Promise<void> {
+  const before = readCookie(CSRF_COOKIE_NAME);
   const revoke = async () => {
+    if (before) assertSessionUnchanged(before);
     await authRequest("/api/auth/logout", {
       kind: "mutation", method: "POST", headers: memberMutationHeaders(), responseBody: "empty",
     });

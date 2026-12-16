@@ -121,6 +121,11 @@
       "AnonymousSessionResponse": {
         "additionalProperties": false,
         "properties": {
+          "demo_available": {
+            "default": false,
+            "title": "Demo Available",
+            "type": "boolean"
+          },
           "status": {
             "const": "anonymous",
             "default": "anonymous",

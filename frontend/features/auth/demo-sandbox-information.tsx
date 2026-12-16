@@ -49,7 +49,8 @@ export function DemoSandboxInformation({
         <p>
           Your demo account and anything you create are temporary and will be
           deleted by <time dateTime={expiresAt}>{formattedExpiry}</time>.
-          Signing out ends access to this account.
+          Signing out ends access immediately. Starting again gives you a
+          new account with none of your previous work.
         </p>
         <p>
           Questions about demo data?{" "}

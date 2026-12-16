@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AUTH_SESSION_EXPIRED_EVENT } from "../../shared/api/browser-session";
+import { AUTH_SESSION_EXPIRED_EVENT, CSRF_COOKIE_NAME, memberMutationHeaders } from "../../shared/api/browser-session";
 import { fetchAuthSession, startDemoSession, type AuthSession } from "./auth-api";
 import { deferred } from "../../tests/support/deferred";
 import {
@@ -67,6 +67,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  document.cookie = `${CSRF_COOKIE_NAME}=; Max-Age=0; Path=/`;
   vi.restoreAllMocks();
 });
 
@@ -92,7 +93,36 @@ describe("AuthSessionProvider", () => {
     render(<AuthSessionProvider initialSession={{ ...alice, temporary: true, expires_at: "2026-09-17T12:00:00Z" }}><SessionRecoveryNotice /></AuthSessionProvider>);
     act(() => window.dispatchEvent(new Event(AUTH_SESSION_EXPIRED_EVENT)));
     expect(screen.getByRole("alert")).toHaveTextContent("Starting fresh will not transfer this draft");
+    expect(screen.queryByRole("button", { name: "Check sign-in" })).toBeNull();
+    const link = screen.getByRole("link", { name: "Open demo in a new tab" });
+    expect(link).toHaveAttribute("href", "/sign-in");
+    expect(link).toHaveAttribute("target", "_blank");
+    fireEvent.click(link);
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(fetchAuthSessionMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Stay on this page" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show demo options" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Your demo visit has ended");
   });
+
+  it("blocks a stale temporary tab from sending a mutation as a replacement visitor", () => {
+    document.cookie = `${CSRF_COOKIE_NAME}=first; Path=/`;
+    const { unmount } = render(
+      <AuthSessionProvider initialSession={{ ...alice, temporary: true }}>
+        <SessionProbe />
+      </AuthSessionProvider>,
+    );
+    expect(memberMutationHeaders()["X-CSRF-Token"]).toBe("first");
+    document.cookie = `${CSRF_COOKIE_NAME}=fresh; Path=/`;
+    act(() => {
+      expect(() => memberMutationHeaders()).toThrow();
+    });
+    expect(screen.getByTestId("session-expired")).toHaveTextContent("true");
+    expect(screen.getByTestId("session-state")).toHaveTextContent("ready:alice-id");
+    unmount();
+    expect(memberMutationHeaders()["X-CSRF-Token"]).toBe("fresh");
+  });
+
   it("loads the initial session", async () => {
     fetchAuthSessionMock.mockResolvedValueOnce(alice);
 

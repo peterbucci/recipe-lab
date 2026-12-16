@@ -37,6 +37,7 @@ describe("sandbox entry", () => {
     expect(screen.getByRole("heading", { name: "Try Recipe Lab" })).toBeVisible();
     expect(screen.getByText("Explore Recipe Lab for yourself.")).toBeVisible();
     expect(screen.getByText(/please don’t include personal or sensitive information/)).toBeVisible();
+    expect(screen.getByText(/Signing out ends access immediately/)).toHaveTextContent(/new account with none of your previous work/);
     expect(screen.queryByText(/No uploads/)).toBeNull();
     expect(screen.getByRole("link", { name: "Contact me@peterbucci.com" }))
       .toHaveAttribute("href", "mailto:me@peterbucci.com");
@@ -65,15 +66,38 @@ describe("sandbox entry", () => {
     expect(request).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps failure retryable without falling back to a nonexistent identity provider", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(availability))
+  it.each(["demo_generation_changed", "demo_entry_expired"])("rechecks availability before a fresh entry after %s", async (code) => {
+    const current = code === "demo_generation_changed" ? {
+      ...availability, generation_id: "6772cdcd-93a7-40a0-8c9d-44b53509a481",
+      expires_at: "2026-09-18T12:00:00Z",
+    } : availability;
+    const request = vi.fn().mockResolvedValueOnce(Response.json(availability))
       .mockResolvedValueOnce(Response.json({ status: "anonymous" }))
-      .mockResolvedValueOnce(Response.json({ error: { code: "demo_generation_changed", issues: [] } }, { status: 409 })));
+      .mockResolvedValueOnce(Response.json({ error: { code, issues: [] } }, { status: 409 }))
+      .mockResolvedValueOnce(Response.json(current))
+      .mockResolvedValueOnce(Response.json({ status: "anonymous" }))
+      .mockResolvedValueOnce(Response.json({ ...guest, expires_at: current.expires_at }));
+    vi.stubGlobal("fetch", request);
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Start the demo" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Reload the page to start fresh/);
-    expect(screen.getByRole("button", { name: "Start the demo" })).toBeEnabled();
+    const error = await screen.findByRole("alert");
+    expect(error).toHaveTextContent(/This demo ended/);
+    expect(error).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Start the demo" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Continue to secure sign in" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry sign-in options" }));
+    const retry = await screen.findByRole("button", { name: "Start the demo" });
+    expect(retry).toHaveFocus();
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(request.mock.calls[3][1].method).toBe("GET");
     expect(navigation.replace).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    await screen.findByRole("button", { name: "Continue to the app" });
+    const original = JSON.parse(request.mock.calls[2][1].body);
+    const fresh = JSON.parse(request.mock.calls[5][1].body);
+    expect(fresh.entry_key).not.toBe(original.entry_key);
+    expect(fresh.generation_id).toBe(current.generation_id);
+    expect(navigation.replace).toHaveBeenCalledWith("/recipes/new");
   });
 
   it("does not navigate when a delayed entry completes after leaving the page", async () => {

@@ -238,6 +238,28 @@ The public portfolio demo uses the same application session, CSRF, backend autho
 
 Demo visitors receive isolated ordinary member accounts without staff grants or provider-authentication assurance. One visitor cannot recover another visitor's private drafts.
 
+The root layout mounts the auth provider and account menu. The sign-in page
+uses `SignInRoute` and `SignInAccess` to check availability and request entry
+through the same-origin browser proxy. Public server reads remain anonymous.
+The auth route checks Origin and sets cookies. `enter_demo_workflow` owns
+the transaction. `issue_sandbox_session` and the auth repository serialize
+allocation within the active generation, create the member and bind a
+server session. API dependencies resolve that session and validate CSRF.
+Draft ownership, publication and community permissions stay with their
+existing workflows.
+
+Only the isolated sandbox advertises `demo_available` in an anonymous session.
+The header links to the entry notice. Starting the visit requires a separate
+confirmation. A temporary visit ends at the earlier of the session deadline
+and the generation deadline. Signing out revokes access immediately. A fresh
+visit gets a different account, without the previous account's private drafts.
+
+Tabs share cookies. While a temporary account is mounted, the browser keeps
+its CSRF value in memory and checks for changes before submitting a member
+action or displaying a browser API result. A stale tab keeps local edits
+visible and offers to open the demo separately. It cannot resume the old
+account by starting another visit.
+
 Provider reauthentication and normal account deletion are not available in this environment. The demo generation is temporary and can be replaced as a whole; operational isolation and cleanup are documented in [Operations](operations.md#portfolio-sandbox).
 
 The demo environment must not be treated as a shortcut around the normal security model.

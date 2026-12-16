@@ -225,6 +225,54 @@ describe("temporary demo entry protocol", () => {
     return request;
   }
 
+  it("advertises demo entry only on an explicit anonymous sandbox response", () => {
+    const visit = { status: "anonymous", demo_available: true };
+    expect(parseAuthSession(visit)).toEqual(visit);
+    for (const value of [false, undefined, "true", 1]) {
+      expect(parseAuthSession({ ...visit, demo_available: value })).toEqual({ status: "anonymous" });
+    }
+  });
+
+  it("rejects a delayed session read when a different visit has started", async () => {
+    const response = deferred<Response>();
+    document.cookie = `${CSRF_COOKIE_NAME}=first; Path=/`;
+    vi.stubGlobal("fetch", vi.fn().mockReturnValueOnce(response.promise));
+    const request = fetchAuthSession();
+    document.cookie = `${CSRF_COOKIE_NAME}=second; Path=/`;
+    response.resolve(Response.json(guest));
+    await expect(request).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("discards a revoked credential before an explicit fresh start in the same generation", async () => {
+    installSerialLocks();
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ status: "anonymous" }))
+      .mockResolvedValueOnce(Response.json({
+        error: { code: "demo_entry_expired", message: "Expired", issues: [] },
+      }, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ status: "anonymous" }))
+      .mockResolvedValueOnce(Response.json(guest));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(startDemoSession(generation, new AbortController().signal))
+      .rejects.toMatchObject({ code: "demo_entry_expired" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await expect(startDemoSession(generation, new AbortController().signal)).resolves.toEqual(guest);
+    const previous = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
+    const fresh = JSON.parse(String(fetchMock.mock.calls[3][1]?.body));
+    expect(fresh.entry_key === previous.entry_key).toBe(false);
+  });
+
+  it("never signs out a replacement visitor while waiting for the browser lock", async () => {
+    installSerialLocks();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    document.cookie = `${CSRF_COOKIE_NAME}=first; Path=/`;
+    const leaving = signOut();
+    document.cookie = `${CSRF_COOKIE_NAME}=replacement; Path=/`;
+    await expect(leaving).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("accepts the configured direct email contact and rejects unsafe mail links", async () => {
     const valid = {
       enabled: true,

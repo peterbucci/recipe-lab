@@ -127,12 +127,42 @@ test("independent visitors use real product permissions and immutable publicatio
     await expect(other.getByRole("heading", { level: 2, name: "About your demo account" })).toBeVisible();
     await expect(other.getByRole("link", { name: /Contact .*/ })).toBeVisible();
     expect((await new AxeBuilder({ page: other }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
+
+    // Keep Bob's UI open in another tab while the browser's shared cookies change.
+    const staleTab = await otherContext.newPage();
+    await staleTab.goto("/account/demo");
+    await expect(staleTab.getByLabel(/Account menu for/)).toBeVisible();
+    await other.reload();
+    await expect(other.getByRole("heading", { level: 1, name: "Temporary by design" })).toBeVisible();
+    expect((await read<Member>(other, "/api/auth/session")).user.id === bob.user.id).toBe(true);
     await other.getByLabel(/Account menu for/).click();
     await other.getByRole("button", { name: "Sign out", exact: true }).click();
-    await expect(other.getByRole("link", { name: "Sign in", exact: true }).first()).toBeVisible();
+    await expect(other).toHaveURL("/recipes");
+    const tryDemo = other.getByRole("banner").getByRole("link", { name: "Try the demo", exact: true });
+    await expect(tryDemo).toBeVisible();
     expect((await read<{ status: string }>(other, "/api/auth/session")).status).toBe("anonymous");
     expect((await read<Member>(page, "/api/auth/session")).user.id === alice.user.id).toBe(true);
-    expect((await other.request.get(new URL(`/api/recipe-drafts/${bobDraftId}`, origin).toString())).status()).toBe(401);
+    const privateDraft = new URL(`/api/recipe-drafts/${bobDraftId}`, origin).toString();
+    expect((await other.request.get(privateDraft)).status()).toBe(401);
+
+    await tryDemo.focus();
+    await expect(tryDemo).toBeFocused();
+    await tryDemo.press("Enter");
+    await expect(other).toHaveURL("/sign-in");
+    const restart = other.getByRole("button", { name: "Start the demo", exact: true });
+    await expect(restart).toBeEnabled();
+    await restart.press("Enter");
+    await expect(other).toHaveURL("/recipes");
+    await expect(other.getByLabel(/Account menu for/)).toBeVisible();
+    const fresh = await read<Member>(other, "/api/auth/session");
+    expect(fresh.temporary).toBe(true);
+    expect([alice.user.id, bob.user.id].includes(fresh.user.id)).toBe(false);
+    expect((await other.request.get(privateDraft)).status()).toBe(404);
+
+    await staleTab.getByLabel(/Account menu for/).click();
+    await staleTab.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(staleTab.getByRole("alert", { name: /session expired|demo/i })).toBeVisible();
+    expect((await read<Member>(other, "/api/auth/session")).user.id === fresh.user.id).toBe(true);
   } finally {
     await otherContext.close();
   }

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  checkBoundSession,
   memberMutationHeaders,
   notifySessionExpired,
 } from "./browser-session";
@@ -51,7 +52,9 @@ export async function browserApiRequest(
   const headers = new Headers(options.headers);
   if (!headers.has("Accept")) headers.set("Accept", "application/json");
 
-  if (options.kind === "mutation") {
+  if (options.kind === "query") {
+    checkBoundSession();
+  } else {
     // Only operations whose backend contract is idempotent carry an identity.
     // Strip a caller-supplied header so identity can never bypass validation.
     headers.delete("Idempotency-Key");
@@ -64,8 +67,9 @@ export async function browserApiRequest(
     }
   }
 
+  let response: ApiJsonResponse;
   try {
-    return await executeJsonApiRequest(
+    response = await executeJsonApiRequest(
       target,
       {
         body: options.body,
@@ -94,4 +98,7 @@ export async function browserApiRequest(
     }
     throw error;
   }
+  // A read may have retried after a different tab started a new session.
+  if (options.kind === "query") checkBoundSession(true);
+  return response;
 }
