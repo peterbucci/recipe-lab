@@ -464,7 +464,7 @@ def account_session(
     if snapshot is None:
         if AUTH_SESSION_COOKIE_NAME in request.cookies or AUTH_CSRF_COOKIE_NAME in request.cookies:
             _clear_auth_cookies(response, settings)
-        return AnonymousSessionResponse()
+        return AnonymousSessionResponse(demo_available=settings.sandbox.enabled)
     return _member_response(snapshot)
 
 

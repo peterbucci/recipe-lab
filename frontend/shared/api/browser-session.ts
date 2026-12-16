@@ -26,8 +26,38 @@ export function readCookie(name: string, cookieHeader?: string): string | null {
   return null;
 }
 
+// Cookies are shared by tabs. Keep the mounted session's original CSRF
+// evidence in memory so an old page cannot borrow a replacement session.
+let boundSession: { csrf: string | null } | undefined;
+
+export function bindBrowserSession() {
+  const binding = { csrf: readCookie(CSRF_COOKIE_NAME) };
+  boundSession = binding;
+  return () => {
+    if (boundSession === binding) boundSession = undefined;
+  };
+}
+
+export function assertSessionUnchanged(expected: string | null, received = false) {
+  if (readCookie(CSRF_COOKIE_NAME) !== expected) {
+    notifySessionExpired();
+    throw new ApiTransportError({
+      authenticationRecovery: "sign_in",
+      code: "authentication_required",
+      outcome: received ? null : "rejected",
+      reason: received ? "invalid_response" : "not_sent",
+      status: 401,
+    });
+  }
+}
+
+export function checkBoundSession(received = false) {
+  if (boundSession) assertSessionUnchanged(boundSession.csrf, received);
+}
+
 export function memberMutationHeaders(): Record<string, string> {
-  const csrfToken = readCookie(CSRF_COOKIE_NAME);
+  checkBoundSession();
+  const csrfToken = boundSession ? boundSession.csrf : readCookie(CSRF_COOKIE_NAME);
   if (!csrfToken) {
     notifySessionExpired();
     throw new ApiTransportError({

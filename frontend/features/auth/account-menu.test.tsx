@@ -1,11 +1,13 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AUTH_SESSION_EXPIRED_EVENT, CSRF_COOKIE_NAME } from "../../shared/api/browser-session";
+import { deferred } from "../../tests/support/deferred";
 import { AccountMenu } from "./account-menu";
 import {
   AuthSessionProvider,
   SessionRecoveryNotice,
+  useAuthSession,
 } from "./auth-session-provider";
 
 const routerMocks = vi.hoisted(() => ({
@@ -26,6 +28,25 @@ afterEach(() => {
   routerMocks.replace.mockReset();
   vi.unstubAllGlobals();
 });
+
+const visitor = {
+  status: "authenticated" as const,
+  temporary: true,
+  expires_at: "2027-01-01T12:00:00Z",
+  user: { id: "demo-a", handle: "demo-a", display_name: "Visitor A" },
+};
+
+function SwitchVisitor() {
+  const { replaceSession } = useAuthSession();
+  return (
+    <button onClick={() => replaceSession({
+      ...visitor,
+      user: { id: "demo-b", handle: "demo-b", display_name: "Visitor B" },
+    })}>
+      Switch visitor
+    </button>
+  );
+}
 
 describe("AccountMenu", () => {
   it("shows an account-shaped skeleton while the session resolves", () => {
@@ -72,6 +93,30 @@ describe("AccountMenu", () => {
       "href",
       "/sign-in",
     );
+  });
+
+  it("offers demo entry when the server reports an available sandbox", () => {
+    render(
+      <AuthSessionProvider initialSession={{ status: "anonymous", demo_available: true }}>
+        <AccountMenu />
+      </AuthSessionProvider>,
+    );
+    expect(screen.getByRole("link", { name: "Try the demo" })).toHaveAttribute("href", "/sign-in");
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  });
+
+  it("offers a fresh demo in a new tab without the expired visitor’s private route", () => {
+    routerMocks.pathname = "/recipes/drafts/previous-visitor";
+    render(
+      <AuthSessionProvider initialSession={visitor}>
+        <AccountMenu />
+      </AuthSessionProvider>,
+    );
+    fireEvent(window, new Event(AUTH_SESSION_EXPIRED_EVENT));
+    const link = screen.getByRole("link", { name: "Start a new demo" });
+    expect(link).toHaveAttribute("href", "/sign-in");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
   });
 
   it("shows a keyboard-operable account menu and onboarding destination", () => {
@@ -340,6 +385,50 @@ describe("AccountMenu", () => {
     );
     expect(routerMocks.replace).toHaveBeenCalledWith("/");
     expect(routerMocks.refresh).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [visitor, "Try the demo"],
+    [{
+      status: "onboarding_required" as const,
+      user: { id: "cook-id", display_name: "Alice Cook", handle: null },
+    }, "Sign in"],
+  ] as const)("returns to the right entry after signing out from %s", async (session, label) => {
+    document.cookie = `${CSRF_COOKIE_NAME}=csrf-value; Path=/`;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
+    render(
+      <AuthSessionProvider initialSession={session}>
+        <AccountMenu />
+      </AuthSessionProvider>,
+    );
+    fireEvent.click(screen.getByLabelText(`Account menu for ${session.user.display_name}`));
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("link", { name: label })).toHaveAttribute("href", "/sign-in");
+    expect(routerMocks.replace).toHaveBeenCalledWith("/");
+    expect(routerMocks.refresh).toHaveBeenCalledOnce();
+  });
+
+  it.each([204, 503])("ignores a previous visitor's delayed logout response (%s)", async (status) => {
+    document.cookie = `${CSRF_COOKIE_NAME}=csrf-value; Path=/`;
+    const logout = deferred<Response>();
+    const request = vi.fn().mockReturnValue(logout.promise);
+    vi.stubGlobal("fetch", request);
+    render(
+      <AuthSessionProvider initialSession={visitor}>
+        <AccountMenu />
+        <SwitchVisitor />
+      </AuthSessionProvider>,
+    );
+    fireEvent.click(screen.getByLabelText("Account menu for Visitor A"));
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(request).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole("button", { name: "Switch visitor" }));
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeEnabled();
+    await act(async () => logout.resolve(new Response(null, { status })));
+    expect(screen.getByLabelText("Account menu for Visitor B")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(routerMocks.replace).not.toHaveBeenCalled();
+    expect(routerMocks.refresh).not.toHaveBeenCalled();
   });
 
   it("turns an expired mutation into a global sign-in recovery notice", async () => {

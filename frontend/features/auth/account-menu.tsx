@@ -8,14 +8,81 @@ import { useAuthSession } from "./auth-session-provider";
 import { LoadingBlock } from "../../shared/ui/loading-ui";
 import { GuardedLink, useNavigationBlocker } from "../../shared/navigation/navigation-blocker-provider";
 
-export function AccountMenu() {
-  const pathname = usePathname();
+interface SignOutActionProps {
+  expectedUserId?: string;
+  temporary?: boolean;
+}
+
+function SignOutAction({ expectedUserId, temporary }: SignOutActionProps) {
   const router = useRouter();
-  const { sessionExpired, state, refreshSession, replaceSession } = useAuthSession();
+  const { replaceSession } = useAuthSession();
   const { confirmNavigation, setBlocked } = useNavigationBlocker();
-  const menuRef = useRef<HTMLDetailsElement>(null);
+  const mounted = useRef(false);
   const [signOutPending, setSignOutPending] = useState(false);
   const [signOutError, setSignOutError] = useState("");
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  async function handleSignOut() {
+    if (signOutPending || !confirmNavigation()) {
+      return;
+    }
+
+    setSignOutPending(true);
+    setSignOutError("");
+    try {
+      await signOut();
+      if (!mounted.current) return;
+      const cleared = replaceSession(
+        temporary ? { status: "anonymous", demo_available: true } : { status: "anonymous" },
+        expectedUserId,
+      );
+      if (!cleared) return;
+      setBlocked(false);
+      router.replace("/");
+      router.refresh();
+    } catch (reason) {
+      if (!mounted.current) return;
+      const expired = temporary
+        ? "This demo ended. Start a new demo to continue."
+        : "Your session expired. Sign in again to continue.";
+      setSignOutError(
+        reason instanceof AuthApiError && reason.status === 401
+          ? expired
+          : "We couldn’t sign you out. Please try again.",
+      );
+    } finally {
+      if (mounted.current) setSignOutPending(false);
+    }
+  }
+
+  return (
+    <div className="account-menu__group account-menu__group--sign-out">
+      <button
+        className="account-menu__action"
+        type="button"
+        disabled={signOutPending}
+        aria-busy={signOutPending}
+        onClick={() => void handleSignOut()}
+      >
+        {signOutPending ? "Signing out…" : "Sign out"}
+      </button>
+      {signOutError ? (
+        <p className="account-menu__error" role="alert">
+          {signOutError}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function AccountMenu() {
+  const pathname = usePathname();
+  const { sessionExpired, state, refreshSession } = useAuthSession();
+  const menuRef = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
     if (menuRef.current) {
@@ -49,30 +116,6 @@ export function AccountMenu() {
       document.removeEventListener("keydown", closeMenuOnEscape);
     };
   }, []);
-
-  async function handleSignOut() {
-    if (signOutPending || !confirmNavigation()) {
-      return;
-    }
-
-    setSignOutPending(true);
-    setSignOutError("");
-    try {
-      await signOut();
-      setBlocked(false);
-      replaceSession({ status: "anonymous" });
-      router.replace("/");
-      router.refresh();
-    } catch (reason) {
-      setSignOutError(
-        reason instanceof AuthApiError && reason.status === 401
-          ? "Your session expired. Sign in again to continue."
-          : "We couldn’t sign you out. Please try again.",
-      );
-    } finally {
-      setSignOutPending(false);
-    }
-  }
 
   if (state.phase === "loading") {
     return (
@@ -109,14 +152,15 @@ export function AccountMenu() {
 
   if (sessionExpired) {
     const returnTo = pathname || "/recipes";
+    const temporary = state.session.status !== "anonymous" && state.session.temporary;
     return (
       <GuardedLink
         className="button button--primary account-sign-in"
-        href={`/sign-in?${new URLSearchParams({ return_to: returnTo }).toString()}`}
+        href={temporary ? "/sign-in" : `/sign-in?${new URLSearchParams({ return_to: returnTo }).toString()}`}
         target="_blank"
         rel="noopener noreferrer"
       >
-        Sign in
+        {temporary ? "Start a new demo" : "Sign in"}
       </GuardedLink>
     );
   }
@@ -124,7 +168,7 @@ export function AccountMenu() {
   if (state.session.status === "anonymous") {
     return (
       <GuardedLink className="button button--primary account-sign-in" href="/sign-in">
-        Sign in
+        {state.session.demo_available ? "Try the demo" : "Sign in"}
       </GuardedLink>
     );
   }
@@ -212,22 +256,11 @@ export function AccountMenu() {
             </GuardedLink>
           </div>
         ) : null}
-        <div className="account-menu__group account-menu__group--sign-out">
-          <button
-            className="account-menu__action"
-            type="button"
-            disabled={signOutPending}
-            aria-busy={signOutPending}
-            onClick={() => void handleSignOut()}
-          >
-            {signOutPending ? "Signing out…" : "Sign out"}
-          </button>
-          {signOutError ? (
-            <p className="account-menu__error" role="alert">
-              {signOutError}
-            </p>
-          ) : null}
-        </div>
+        <SignOutAction
+          key={user.id}
+          expectedUserId={authenticated ? user.id : undefined}
+          temporary={state.session.temporary}
+        />
       </div>
     </details>
   );

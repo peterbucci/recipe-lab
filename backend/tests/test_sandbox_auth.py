@@ -219,6 +219,9 @@ def test_entry_status_and_cookies_no_staff_and_no_active_identity_replacement(
     sandbox_api: SandboxApi,
 ) -> None:
     client = sandbox_api.client
+    anonymous = client.get("/api/auth/session")
+    assert anonymous.json() == {"status": "anonymous", "demo_available": True}
+    assert anonymous.headers["cache-control"] == "no-store"
     status = client.get("/api/auth/demo")
     assert status.status_code == 200
     assert status.json()["generation_id"] == str(sandbox_api.settings.sandbox.generation_id)
@@ -246,6 +249,7 @@ def test_entry_status_and_cookies_no_staff_and_no_active_identity_replacement(
     assert "set-cookie" not in second.headers
     assert client.cookies.get(AUTH_SESSION_COOKIE_NAME) == original_cookie
     restored = client.get("/api/auth/session").json()
+    assert "demo_available" not in restored
     assert restored["user"] == first.json()["user"]
     assert restored["temporary"] is True
     assert datetime.fromisoformat(restored["expires_at"]) == datetime.fromisoformat(
@@ -301,12 +305,46 @@ def test_guest_sensitive_operations_remain_truthful_and_logout_prevents_retry(
     assert client.post("/api/auth/logout", headers=headers).status_code == 403
     assert client.post("/api/auth/logout", headers=mutation_headers).status_code == 204
     assert client.cookies.get(AUTH_FORCE_LOGIN_COOKIE_NAME) is None
-    assert client.get("/api/auth/session").json() == {"status": "anonymous"}
+    assert client.get("/api/auth/session").json() == {"status": "anonymous", "demo_available": True}
     replay = client.post("/api/auth/demo", json=payload, headers=headers)
     assert replay.status_code == 409
     assert replay.json()["error"]["code"] == "demo_entry_expired"
     with Session(sandbox_api.engine) as session:
         assert session.scalar(select(func.count()).select_from(User)) == 1
+
+
+def test_fresh_demo_rejects_previous_visitors_csrf_and_revoked_cookie(
+    sandbox_api: SandboxApi,
+) -> None:
+    client = sandbox_api.client
+    origin = {"Origin": "https://app.example.test"}
+    first = client.post("/api/auth/demo", json=entry_payload(sandbox_api.settings), headers=origin)
+    assert first.status_code == 200
+    old_session = client.cookies.get(AUTH_SESSION_COOKIE_NAME)
+    old_csrf = client.cookies.get(AUTH_CSRF_COOKIE_NAME)
+    assert old_session and old_csrf
+    old_headers = {**origin, "X-CSRF-Token": old_csrf}
+    assert client.post("/api/auth/logout", headers=old_headers).status_code == 204
+
+    fresh = client.post("/api/auth/demo", json=entry_payload(sandbox_api.settings), headers=origin)
+    assert fresh.status_code == 200
+    visitor = fresh.json()["user"]
+    assert visitor["id"] != first.json()["user"]["id"]
+    assert client.cookies.get(AUTH_SESSION_COOKIE_NAME) != old_session
+    assert client.cookies.get(AUTH_CSRF_COOKIE_NAME) != old_csrf
+
+    delayed = client.patch(
+        "/api/auth/session/profile",
+        headers=old_headers,
+        json={"handle": visitor["handle"], "display_name": "Delayed edit"},
+    )
+    assert delayed.status_code == 403
+    assert delayed.json()["error"]["code"] == "invalid_csrf"
+    assert client.get("/api/auth/session").json()["user"] == visitor
+    replay = client.get(
+        "/api/auth/session", headers={"Cookie": f"{AUTH_SESSION_COOKIE_NAME}={old_session}"}
+    )
+    assert replay.json() == {"status": "anonymous", "demo_available": True}
 
 
 def test_new_identity_does_not_bypass_network_entry_limits(sandbox_api: SandboxApi) -> None:
@@ -337,6 +375,7 @@ def test_disabled_demo_hides_configuration_and_cannot_issue_a_session(
     with application_with_database(sandbox_api.engine) as application:
         application.dependency_overrides[get_settings] = lambda: disabled
         with TestClient(application, base_url="https://app.example.test") as client:
+            assert client.get("/api/auth/session").json() == {"status": "anonymous"}
             response = client.get("/api/auth/demo")
             assert response.status_code == 200
             assert response.json() == {

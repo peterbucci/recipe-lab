@@ -6,8 +6,8 @@ import { DEMO_SESSION_DETAILS_PATH } from "./demo-session-route";
 import { GuardedLink } from "../../shared/navigation/navigation-blocker-provider";
 
 export function DemoSessionNotice() {
-  const { state } = useAuthSession();
-  if (state.phase !== "ready" || state.session.status === "anonymous" || !state.session.temporary) return null;
+  const { state, sessionExpired } = useAuthSession();
+  if (sessionExpired || state.phase !== "ready" || state.session.status === "anonymous" || !state.session.temporary) return null;
   return (
     <aside
       className="session-recovery session-recovery--demo"

@@ -1088,6 +1088,11 @@ export type components = {
         /** AnonymousSessionResponse */
         readonly AnonymousSessionResponse: {
             /**
+             * Demo Available
+             * @default false
+             */
+            readonly demo_available: boolean;
+            /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */

@@ -23,9 +23,13 @@ export function SignInAccess({ artwork, returnTo }: SignInAccessProps) {
   const [pending, setPending] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const entryController = useRef<AbortController | null>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
   const authenticated = state.phase === "ready" && state.session.status !== "anonymous";
   const showAnonymousChrome = state.phase !== "loading" && !authenticated;
-  const demoEnabled = availability?.enabled === true;
+  const demoEnabled = availability?.enabled ?? (
+    state.phase === "ready" && state.session.status === "anonymous" && state.session.demo_available
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -38,6 +42,14 @@ export function SignInAccess({ artwork, returnTo }: SignInAccessProps) {
   }, [attempt]);
 
   useEffect(() => () => entryController.current?.abort(), []);
+
+  useEffect(() => {
+    if (error) {
+      errorRef.current?.focus();
+    } else if (attempt > 0 && availability && document.activeElement === document.body) {
+      actionsRef.current?.querySelector<HTMLElement>("button, a")?.focus();
+    }
+  }, [attempt, availability, error]);
 
   async function startDemo() {
     if (entryController.current || !availability?.generation_id || !confirmNavigation()) return;
@@ -52,8 +64,15 @@ export function SignInAccess({ artwork, returnTo }: SignInAccessProps) {
         router.refresh();
       }
     } catch (reason) {
-      if (!controller.signal.aborted) setError(reason instanceof AuthApiError
-        ? reason.message : "We couldn’t confirm demo entry. Retry to check before starting another session.");
+      if (controller.signal.aborted) return;
+      if (reason instanceof AuthApiError &&
+          (reason.code === "demo_generation_changed" || reason.code === "demo_entry_expired")) {
+        setAvailability(null);
+        setError("This demo ended. Check sign-in options again before starting a new demo. Previous work cannot be restored.");
+      } else {
+        setError(reason instanceof AuthApiError
+          ? reason.message : "We couldn’t confirm demo entry. Retry to check before starting another session.");
+      }
     } finally {
       if (!controller.signal.aborted) setPending(false);
       entryController.current = null;
@@ -94,8 +113,8 @@ export function SignInAccess({ artwork, returnTo }: SignInAccessProps) {
             />
           </div>
         ) : null}
-        {error ? <p role="alert">{error}</p> : null}
-        <div className="auth-card__actions sign-in-card__actions">
+        {error ? <p ref={errorRef} role="alert" tabIndex={-1}>{error}</p> : null}
+        <div ref={actionsRef} className="auth-card__actions sign-in-card__actions">
           {!availability && !error ? <p role="status">Checking sign-in options…</p> : null}
           {availability?.enabled ? (
             <LoadingButton className="button button--primary" type="button" pending={pending}
