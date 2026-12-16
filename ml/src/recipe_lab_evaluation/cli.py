@@ -131,7 +131,13 @@ def _parser() -> argparse.ArgumentParser:
     comparison = subparsers.add_parser(
         "compare", help="build a standalone HTML comparison for three fictional cooks"
     )
-    comparison.add_argument("--output", required=True, type=Path, help="destination HTML file")
+    comparison.add_argument(
+        "--output",
+        required=True,
+        type=Path,
+        action="append",
+        help="destination HTML file (repeatable)",
+    )
 
     for name, description in (
         ("content-study", "compare content-v2 with the frozen comparators on fictional cooks"),
@@ -304,7 +310,9 @@ def _snapshot_command(arguments: argparse.Namespace) -> int:
 
 def _comparison_command(arguments: argparse.Namespace) -> int:
     try:
-        _atomic_write(arguments.output, comparison_html())
+        page = comparison_html()
+        for destination in arguments.output:
+            _atomic_write(destination, page)
     except (ValueError, EvaluationError) as error:
         print(f"error: comparison failed: {error}", file=sys.stderr)
         return 2

@@ -26,7 +26,7 @@
   svg { display: block; flex: none; }
   button, input, label { font: inherit; cursor: pointer; }
   button { color: inherit; background: transparent; padding: 0; border: 0; }
-  button:focus-visible, input:focus-visible + label, summary:focus-visible {
+  a:focus-visible, button:focus-visible, input:focus-visible + label, summary:focus-visible {
     outline: 3px solid var(--violet);
     outline-offset: 3px;
   }
@@ -43,6 +43,9 @@
   .tag { margin-left: auto; color: #514280; background: var(--pale); border-radius: 2rem; font-size: .79rem; font-weight: 600; padding: .32rem .78rem; }
   .plain { padding: .5rem; font-size: .9rem; border-radius: .5rem; font-weight: 600; }
   .plain:hover { background: #efeff8; }
+  .back { display: inline-block; color: var(--violet); font-size: .9rem; font-weight: 650; margin-top: .75rem; padding: .35rem 0; text-decoration: none; }
+  .back:hover { text-decoration: underline; text-underline-offset: .2rem; }
+  .back + .intro { padding-top: .5rem; }
   .intro { padding: 1.75rem 0 1.5rem; gap: 1.2rem; }
   h1 { font-size: clamp(1.85rem, 2.65vw, 2.45rem); letter-spacing: -.048em; line-height: 1.15; }
   .intro p { font-size: 1rem; margin-top: .65rem; color: var(--muted); }
@@ -268,10 +271,11 @@
   </div>
 </header>
 <main class="wrap">
+  <!-- recipe-navigation -->
   <div class="intro row spread">
     <div>
       <h1>How do recommendations change?</h1>
-      <p>Follow a fictional cook and watch four models predict their next save.</p>
+      <p>Pick a fictional cook and press Play to compare four recommenders. Your activity stays in this tab.</p>
     </div>
     <fieldset id="cooks"><legend class="sr">Choose a fictional cook</legend></fieldset>
   </div>
@@ -338,10 +342,12 @@
 </template>
 <template id="item">
   <li><button class="pick" aria-haspopup="dialog">
+    <span class="sr model-name"></span>
     <span class="position"></span>
     <svg class="dish" viewBox="0 0 64 64" aria-hidden="true"><use/></svg>
     <span><strong></strong><small></small></span>
     <span class="delta" aria-hidden="true"></span>
+    <span class="sr movement"></span>
   </button></li>
 </template>
 <script id="data" type="application/json"><!-- data --></script>
@@ -499,7 +505,8 @@ function renderPick(pick, i, position) {
     movement = change ? "Previously ranked " + pick.previous + "." : "No change in rank.";
     delta.title = movement;
   }
-  button.setAttribute("aria-label", labels[i] + " rank " + position + ", " + pick.title + ". " + evidence + ". " + movement);
+  row.querySelector(".model-name").textContent = labels[i] + " rank";
+  row.querySelector(".movement").textContent = movement;
   button.addEventListener("click", () => compare(pick, row.querySelector("svg")));
   button.addEventListener("focus", stop);
   for (const event of ["pointerenter", "focus"]) button.addEventListener(event, () => trace(pick.dish));
