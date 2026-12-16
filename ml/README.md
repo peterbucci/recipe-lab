@@ -24,6 +24,7 @@ and deploy no models.
 | --- | --- | --- |
 | Recommendation comparison | `baseline-v1` and `content-v1` run on the committed synthetic fixture | The split, metrics, and deterministic comparison work; this is not evidence of real-user lift. |
 | [Content study](docs/evaluation.md#content-study) | `content-v2` increased family variety on a 13-cook fictional holdout | Requiring a personal explanation left 23 of 52 slots empty versus 8 with the baseline. The baseline remains the default. |
+| [Views and latency](docs/view-study.md) | Using views only for cooks who had just browsed filled 77 of their 80 slots | Overall recall trailed the baseline. A faster shortlist changed two of four suggestions in the large catalog. |
 | Retrieval replay | Snapshot v4 records which edition was eligible at the cutoff | The same fictional profiles test full ranking and bounded retrieval. A withheld current edition rules out the entire recipe. |
 | Collaborative readiness | The fixed 64-profile simulated cohort passes the structural gate | The cohort can exercise `collaborative-v1` and `hybrid-v1`; it says nothing about observed-user readiness or quality. |
 | Hybrid adoption | The fixed cohort retains `content-v1` | Primary-K NDCG lift is `0.001028`, below the `0.010000` policy minimum, and synthetic evidence is independently ineligible for adoption. |
@@ -84,6 +85,14 @@ data and work without a database. Neither changes the serving strategy.
 ```powershell
 python -m recipe_lab_evaluation content-study --validation-only
 python -m recipe_lab_evaluation content-study --output reports/content-study.json
+```
+
+The [follow-up study](docs/view-study.md) compares how to use views and
+reports why slots stay empty. It has its own validation and holdout data.
+
+```powershell
+python -m recipe_lab_evaluation view-study --validation-only
+python -m recipe_lab_evaluation view-study --output reports/view-study.json
 ```
 
 ### Compare full and bounded retrieval
