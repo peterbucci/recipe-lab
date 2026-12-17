@@ -195,4 +195,6 @@ Public profiles expose only the public account information needed for attributio
 
 If an account is deleted, private account data is removed according to the account-lifecycle rules, but already-published recipe history remains structurally valid. Public attribution becomes a deleted-cook tombstone rather than transferring ownership or rewriting old recipe versions.
 
+In the [portfolio sandbox](security.md#portfolio-demo-environment), signing out ends access immediately. Published versions and adaptations can remain public until reset. The same immutability and visibility rules apply throughout the demo. Reset discards the entire database, including private drafts, visitor publications and their history, then recreates only the reviewed seed catalog.
+
 The full deletion and retention rules belong in [Security](security.md) and [Recovery reference](reference/recovery.md).

@@ -138,6 +138,15 @@ def _simple_phase(phase: str) -> dict[str, object]:
     return {"phase": phase, "schema_version": 1, "status": "passed"}
 
 
+def _sandbox_summary() -> dict[str, object]:
+    return {
+        **_simple_phase("portfolio_sandbox"),
+        "backend": BACKEND_IMAGE_ID,
+        "frontend": FRONTEND_IMAGE_ID,
+        "lifetime_seconds": 120,
+    }
+
+
 def _compile(**overrides: object) -> dict[str, object]:
     arguments: dict[str, object] = {
         "commit_sha": COMMIT_SHA,
@@ -152,6 +161,7 @@ def _compile(**overrides: object) -> dict[str, object]:
         "recovery_summary": _simple_phase("recovery"),
         "rollback_summary": _simple_phase("rollback"),
         "community_journey_summary": _simple_phase("community_journey"),
+        "sandbox_summary": _sandbox_summary(),
     }
     arguments.update(overrides)
     return rehearse_release.compile_release_evidence(**arguments)  # type: ignore[arg-type]
@@ -198,6 +208,7 @@ class ReleaseEvidenceTests(unittest.TestCase):
                     "migration": "passed",
                     "recovery": "passed",
                     "community_journey": "passed",
+                    "portfolio_sandbox": "passed",
                     "rollback": "passed",
                     "rollback_backend_image_scan": "passed",
                     "rollback_frontend_image_scan": "passed",
@@ -222,18 +233,55 @@ class ReleaseEvidenceTests(unittest.TestCase):
                     "start_revision": "20260827_0019",
                 },
                 "rollback_commit_sha": ROLLBACK_COMMIT_SHA,
+                "portfolio_sandbox": {
+                    "scope": "loopback_tls",
+                    "lifetime_seconds": 120,
+                    "hosted_controls": "unverified",
+                },
                 "scanner": {
                     "database_revision": SCANNER_DATABASE_REVISION,
                     "tool": "trivy",
                     "version": "1.2.3",
                 },
-                "schema_version": 1,
+                "schema_version": 2,
                 "source_archive_sha256": ARCHIVE_SHA256,
             },
         )
         rendered = json.dumps(evidence)
         self.assertNotIn("README", rendered)
         self.assertNotIn("recipe-lab-backend", rendered)
+
+    def test_sandbox_summary_matches_the_compiler_contract(self) -> None:
+        path = Path("sandbox-summary.json")
+        with mock.patch.object(rehearse_release, "write_release_evidence") as write:
+            rehearse_release.write_sandbox_summary(
+                path,
+                backend_image=BACKEND_IMAGE_ID,
+                frontend_image=FRONTEND_IMAGE_ID,
+                lifetime_seconds=120,
+            )
+            write.assert_called_once_with(path, _sandbox_summary())
+
+    def test_sandbox_proof_requires_the_scanned_pair_and_a_bounded_pass(self) -> None:
+        for change in (
+            {"backend": ROLLBACK_BACKEND_IMAGE_ID},
+            {"frontend": ROLLBACK_FRONTEND_IMAGE_ID},
+            {"lifetime_seconds": 119},
+            {"lifetime_seconds": 901},
+            {"lifetime_seconds": 120.0},
+            {"schema_version": True},
+            {"status": "failed"},
+            {"phase": "recovery"},
+            {"hosted_controls": "passed"},
+            {"visitor": "unexpected"},
+        ):
+            with (
+                self.subTest(change=change),
+                self.assertRaises(rehearse_release.ReleaseEvidenceError),
+            ):
+                _compile(sandbox_summary={**_sandbox_summary(), **change})
+        with self.assertRaises(rehearse_release.ReleaseEvidenceError):
+            _compile(sandbox_summary={})
 
     def test_rejects_extra_or_missing_input_fields(self) -> None:
         source_with_extra = _source_manifest()
@@ -480,6 +528,7 @@ class ReleaseEvidenceTests(unittest.TestCase):
                 "recovery-summary": _simple_phase("recovery"),
                 "rollback-summary": _simple_phase("rollback"),
                 "community-journey-summary": _simple_phase("community_journey"),
+                "sandbox-summary": _sandbox_summary(),
             }
             arguments = [
                 "--commit-sha",

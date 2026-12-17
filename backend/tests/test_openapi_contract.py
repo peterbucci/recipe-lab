@@ -104,6 +104,17 @@ def test_registry_freezes_every_operation_with_stable_unique_metadata() -> None:
             assert (REPOSITORY_ROOT / relative_path).is_file()
 
 
+def test_public_sandbox_api_exposes_no_file_upload_contract() -> None:
+    # The sandbox and the community server share the same product routes.
+    # A new upload channel needs an explicit storage and disposal review.
+    for operation in _operations(create_app().openapi()):
+        if "requestBody" not in operation:
+            continue
+        body = operation["requestBody"]
+        assert isinstance(body, dict)
+        assert set(body["content"]) == {"application/json"}, operation["operationId"]
+
+
 def test_recipe_history_contract_exposes_bounded_exact_topology() -> None:
     document = create_app().openapi()
     paths = document["paths"]

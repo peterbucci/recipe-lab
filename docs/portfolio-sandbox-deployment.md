@@ -422,7 +422,9 @@ The unauthenticated request should receive `401` during staging. With staging cr
 
 ## 8. Complete hosted certification
 
-Complete and retain bounded, sanitized evidence for issue #279 before public access:
+Keep the staging guard enabled. Compare the [predeployment record](sandbox-certification.md) with the exact revision and registry digests selected under [#21](https://github.com/peterbucci/recipe-lab/issues/21). Repeat affected checks if the source, images or host settings change. A successful container rehearsal cannot approve the route.
+
+Record each result below with its UTC time, release identifiers and a sanitized observation. Leave unverified results pending. Never include credentials, private configuration, browser state, content or raw logs.
 
 1. **Exact release:** source commit, release workflow run, both GHCR manifest digests, both matching platform config IDs, and the verified runtime IDs used by this host.
 2. **Host privacy:** no swap, no database volume/backup/replica/archive, no crash dumps, container log driver `none`, no proxy access log/trace for this router, and reviewed EBS/AWS backup behavior.
@@ -435,7 +437,7 @@ Complete and retain bounded, sanitized evidence for issue #279 before public acc
 9. **Reset protection.** Under staging protection, verify the same HTTPS throttle before and after replacement. Vary the client-supplied bucket header in a bounded check and require one shared allowance, a `429` when exhausted and recovery as it refills. Verify the application’s network and account limits separately. Confirm that a new generation starts only after cleanup and the next rate-limit boundary.
 10. **Incident response.** Prove the operator receives the failure alert, run an early reset under staging protection, and check the [retention inventory](operations.md#sandbox-retention) against provider settings. Check that visitor API responses and rendered pages bypass caches. Keep only pass/fail, times and release identifiers.
 
-Reset the staging generation after certification so test accounts and mutations are destroyed.
+Verify that the published contact reaches the operator and that the recipe reporting path is usable. Confirm the expiry notice and keyboard recovery with a screen reader. Reset the staging generation after certification and verify disposal of all test accounts and content. Keep traffic restricted until every check passes and the owner approves launch.
 
 ## 9. Open public routing
 

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated
 from urllib.parse import urlencode
 
@@ -118,6 +118,8 @@ def _set_session_cookies(
     csrf_token: str,
     expires_at: datetime,
 ) -> None:
+    # HTTP cookie dates require UTC, including on a retry loaded from PostgreSQL.
+    expires_at = expires_at.astimezone(UTC)
     response.set_cookie(
         AUTH_SESSION_COOKIE_NAME,
         session_token,

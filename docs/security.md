@@ -174,7 +174,7 @@ The [local recommendation pilot](recommendations.md#choices-and-enrollment) requ
 
 Backup and restore behavior must preserve deletion guarantees. Restore procedures and deletion-ledger replay are documented in [Recovery](reference/recovery.md).
 
-Recipe Lab does not currently provide a separate product operation for exceptional erasure of already-published immutable recipe content. Such an operation would require its own privacy/legal policy, authority model, audit behavior, and recovery consequences; it must not be improvised by disabling integrity protections or directly editing published snapshots.
+Recipe Lab has no operation for exceptional erasure of personal data from immutable publications. [RCP-54](https://github.com/peterbucci/recipe-lab/issues/254) remains open and required before hosting a persistent community with durable third-party publications or claiming this capability. The [sandbox scope decision](sandbox-certification.md) defers that work only while the temporary limits hold. Reassess it if the audience or data uses change or an erasure need arises. Never bypass integrity protections to edit a published snapshot.
 
 ## Logging and operational privacy
 
@@ -241,7 +241,8 @@ Demo visitors receive isolated ordinary member accounts without staff grants or 
 The root layout mounts the auth provider and account menu. The sign-in page
 uses `SignInRoute` and `SignInAccess` to check availability and request entry
 through the same-origin browser proxy. Public server reads remain anonymous.
-The auth route checks Origin and sets cookies. `enter_demo_workflow` owns
+The entry POST requires an allowed Origin and JSON. The auth route sets
+the session and CSRF cookies. `enter_demo_workflow` owns
 the transaction. `issue_sandbox_session` and the auth repository serialize
 allocation within the active generation, create the member and bind a
 server session. API dependencies resolve that session and validate CSRF.
@@ -260,11 +261,13 @@ action or displaying a browser API result. A stale tab keeps local edits
 visible and offers to open the demo separately. It cannot resume the old
 account by starting another visit.
 
-Provider reauthentication and normal account deletion are unavailable here. The hosted demo replaces the entire environment by its shared 24-hour deadline. See [sandbox retention](operations.md#sandbox-retention) for the exact limits on visitor data, derived records and copies.
+Provider reauthentication and normal account deletion are unavailable here. The [account-data manifest](../backend/app/privacy/account_data_manifest.py) classifies temporary entry bindings for deletion. A revoked entry stays until reset so a retry cannot recreate its session or free up a place under the [visitor limit](reference/configuration.md#portfolio-sandbox). The [retention policy](operations.md#sandbox-retention) covers every visitor record and derived copy through the shared deadline, at most 24 hours from startup.
+
+Visitors can save, rate and follow during their visit. Keep uploads disabled and exclude visitor data from ads, profiling, session replay, model training or evaluation, retained research exports and external AI services. The [interactive recommender comparison](recommendations.md#offline-recommendation-research) uses fictional activity.
 
 The API still commits abuse attempts before the protected operation. The hosted supervisor rotates the hashing secret and destroys the counters with the old database. It waits for the next fixed 60-second window before opening a replacement, including after early disposal or restart. A [separate proxy limit](portfolio-sandbox-deployment.md#7-add-a-protected-coolify-route) protects the route across content resets without transferring network or account identifiers to the next generation.
 
-The demo environment must not be treated as a shortcut around the normal security model.
+Free text can still contain personal information. Visitors can report a recipe or use the operator contact on the entry and demo details pages. For unexpected personal or abusive content, follow the [withdrawal and early disposal procedure](portfolio-sandbox-deployment.md#early-reset-and-disposal). Closing the route limits visibility while the operator verifies disposal.
 
 ## Security review checklist
 

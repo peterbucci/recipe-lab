@@ -208,6 +208,12 @@ Session recovery is intentionally separate from a normal session refresh. If a s
 
 For the security model behind this behavior, see [Security](security.md).
 
+### Temporary demo visits
+
+Before **Start the demo**, show the shared reset time from `/api/auth/demo`, the possibility of an early reset, public visibility, the warning against personal or sensitive information and a contact link. **Visit ends by** uses the session deadline. **View details** explains both times. A visitor joining late may have only minutes left.
+
+After expiry, focus the alert and keep unsaved changes readable. **Stay on this page** returns focus to the previous control when available. **Open demo in a new tab** leaves the editor in place. Keep navigation protection active for unsaved work and never apply an old request or retry to a new visit.
+
 ## Navigation patterns
 
 Controls that look visually similar can have different semantics.
@@ -310,6 +316,8 @@ The frontend should describe the product in language that makes sense to a cook,
 | Duplicate review                               | Similar recipes              | Fingerprint match        |
 
 Internal technical terms are fine in code and engineering documentation when they describe a real implementation distinction. They should not leak into ordinary screens just because they exist in the database model.
+
+In the [portfolio sandbox](sandbox-certification.md), **Explore Recommenders** opens a standalone walkthrough with fictional activity. Visitors can use it before starting a demo account. Their own saves and ratings never feed that walkthrough.
 
 In the [local recommendation experiment](recommendations.md#current-product-status), the home page composes the recommendations adapter with the existing browse cards. **Why this recipe?** explains the matching action in plain language. The card links to the exact suggested version. Ordinary browse links still open the current version.
 

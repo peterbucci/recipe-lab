@@ -351,7 +351,8 @@ section 'Verify demo expiry and clean replacement with the scanned candidate ima
 python -m scripts.rehearse_portfolio_sandbox \
   --backend-image "$candidate_backend_id" \
   --frontend-image "$candidate_frontend_id" \
-  --lifetime-seconds 120
+  --lifetime-seconds 120 \
+  --summary "$RCP33G_PRIVATE_DIR/sandbox-summary.json"
 
 section 'Rehearse fresh, upgraded, and failed migrations'
 (
@@ -848,6 +849,7 @@ python scripts/rehearse_release.py \
   --recovery-summary "$RCP33G_PRIVATE_DIR/recovery-summary.json" \
   --rollback-summary "$RCP33G_PRIVATE_DIR/rollback-summary.json" \
   --community-journey-summary "$RCP33G_PRIVATE_DIR/community-journey-summary.json" \
+  --sandbox-summary "$RCP33G_PRIVATE_DIR/sandbox-summary.json" \
   --output "$RCP33G_SAFE_DIR/release-evidence.json"
 cd backend
 python -m app.testing.community_release_gate \

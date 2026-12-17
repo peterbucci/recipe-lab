@@ -1,0 +1,39 @@
+# Portfolio sandbox certification
+
+**17 December 2026 · Public access pending.** This record covers [RCP-59C](https://github.com/peterbucci/recipe-lab/issues/279). Keep the public route closed until both the release checks and the protected host review pass.
+
+## Scope decision
+
+The [owner’s 16 September decision](https://github.com/peterbucci/recipe-lab/issues/276) covers a personal portfolio aimed at prospective U.S. employers. Anyone worldwide may reach the URL. Recipe Lab does not enforce a geographic restriction.
+
+Visitors get separate temporary accounts. Published recipes and profiles are public. Free text can still contain personal information. The [shared deadline](operations.md#sandbox-retention) is at most 24 hours from environment creation, even for visitors who arrive late. An operator can reset sooner. Signing out ends access immediately and leaves published work visible until reset.
+
+Uploads are unavailable. Saves, ratings and follows work during the visit. Keep visitor activity out of ads, profiling, session replay, model training and evaluation, research exports and external AI services. The recommender walkthrough uses fictional activity.
+
+The owner deferred [RCP-54](https://github.com/peterbucci/recipe-lab/issues/254) only while these limits hold. This product decision makes no claim of a legal exemption, legal review or data protection officer approval. RCP-54 stays open and is required before persistent community use with durable third-party publications or any claim of exceptional erasure. Reassess immediately if targeting, retention or data uses change, or an actual erasure need arises.
+
+## Merged revision under review
+
+The baseline is [`90f4ce91210a99fb49d0423a56c37c98b388fe79`](https://github.com/peterbucci/recipe-lab/commit/90f4ce91210a99fb49d0423a56c37c98b388fe79) on `main`, after [#352](https://github.com/peterbucci/recipe-lab/pull/352).
+
+| Evidence | Scope |
+| --- | --- |
+| [Full CI passed](https://github.com/peterbucci/recipe-lab/actions/runs/50127711293) | 1,026 backend tests, 1,294 frontend tests, three sandbox browser journeys, contracts, architecture, accessibility and visual baselines, production images, safe source and community release checks. |
+| [Release rehearsal passed](https://github.com/peterbucci/recipe-lab/actions/runs/50127711256) | Scanned images over loopback TLS, PostgreSQL on a 512 MiB memory filesystem, 120-second deadline. Two synthetic visitors, independent database expiry, clean reseeding, refusal of stale sessions and publication requests, and removal of the rehearsal resources. |
+
+The schema 1 artifact for this run recorded these local image IDs. The [job log](https://github.com/peterbucci/recipe-lab/actions/runs/50127711256/job/154566362420) records the sandbox result separately.
+
+- Backend `sha256:6beef52069bc8bdac09ec35ac3eaa3fa8aca4fd0e02e6677139eafaf3a8f4211`
+- Frontend `sha256:f53678588a07aa1fe31c85af30ed92f3a58c6e6223395b7afc304c7a3d8e206c`
+
+Deployment requires separate registry manifest digests.
+
+**Finding.** A lost entry response could cause a server error on retry when the database returned the session deadline in a different time zone. The fix normalizes cookie dates to UTC without extending access. Repeat both workflows on the exact merged revision containing this correction and the [expanded checks](testing.md#portfolio-sandbox-checks). Keep this earlier record for comparison.
+
+## Hosted checks and handoff
+
+**Unverified.** The runner cannot prove the live host, proxy, CDN or provider settings. Follow the [protected host checklist](portfolio-sandbox-deployment.md#8-complete-hosted-certification) to record actual storage, backup, logging, capacity, HTTPS, abuse limits, alert delivery and restart behavior. Include keyboard and screen-reader recovery, the public contact and the report path. A missing result keeps access closed.
+
+For unexpected personal or abusive material, [withdraw traffic and verify early disposal](portfolio-sandbox-deployment.md#early-reset-and-disposal). If an external copy exists, restrict access and restore, request removal, and keep the demo offline until disposal is verified.
+
+[RCP-21](https://github.com/peterbucci/recipe-lab/issues/21) owns release selection, registry scans and manifest digests, deployment and post-deployment checks. Repeat affected certification on any different candidate. Record only the revision, immutable image identifiers, run links, times, pass or fail and sanitized observations. Never attach visitor data, secrets or raw logs.

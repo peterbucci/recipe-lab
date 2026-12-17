@@ -4,8 +4,9 @@ import ssl
 import unittest
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 from uuid import uuid4
 
 from scripts import rehearse_portfolio_sandbox as rehearsal
@@ -108,6 +109,67 @@ class RehearsalTests(unittest.TestCase):
         request = opener.open.call_args.args[0]
         self.assertEqual(request.full_url, rehearsal.ORIGIN + "/readyz")
 
+    def test_entry_limit_requires_an_explicit_throttle_and_bounded_retry_header(self) -> None:
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 429
+        visitor = rehearsal.Visitor(ssl.create_default_context())
+        with patch.object(visitor.opener, "open", return_value=response):
+            for delay, code in (
+                ("", "rate_limit_exceeded"),
+                ("61", "rate_limit_exceeded"),
+                ("5", "demo_capacity_reached"),
+            ):
+                response.headers = {"Retry-After": delay}
+                response.read.return_value = json.dumps({"error": {"code": code}}).encode()
+                with (
+                    self.subTest(delay=delay, code=code),
+                    self.assertRaisesRegex(sandbox.SandboxOperationError, "bounded retry"),
+                ):
+                    visitor.request("/api/auth/demo", method="POST", expected=(200, 429))
+
+    def test_throttle_uses_lost_response_retries_and_checks_the_real_counter(self) -> None:
+        visit = SimpleNamespace(user_id="old", entry_key="key", cookie_header="session=original")
+        with (
+            patch.object(rehearsal, "Visitor") as visitor,
+            patch.object(rehearsal, "_database_probe") as probe,
+        ):
+            retry = visitor.return_value
+            retry.cookies.__iter__.return_value = [
+                SimpleNamespace(name="session", value="original")
+            ]
+            for count in (1, rehearsal.ENTRY_NETWORK_LIMIT + 1):
+                retry.request.side_effect = [
+                    {"user": {"id": "old"}},
+                    {"error": {"code": "rate_limit_exceeded"}},
+                ]
+                probe.return_value = {"entry": {"attempts": count, "until": 60}}
+                if count == 1:
+                    with self.assertRaisesRegex(sandbox.SandboxOperationError, "network limit"):
+                        rehearsal._verify_entry_budget(self.generation, MagicMock(), visit)
+                else:
+                    self.assertEqual(
+                        rehearsal._verify_entry_budget(self.generation, MagicMock(), visit), 60
+                    )
+            self.assertEqual(retry.cookies.clear.call_count, 4)
+            for request in retry.request.call_args_list:
+                self.assertEqual(request.kwargs["body"]["entry_key"], visit.entry_key)
+            retry.request.side_effect = [{"user": {"id": "other"}}]
+            with self.assertRaisesRegex(sandbox.SandboxOperationError, "original visitor"):
+                rehearsal._verify_entry_budget(self.generation, MagicMock(), visit)
+
+    def test_entry_limit_probe_is_bounded_when_protection_is_absent(self) -> None:
+        visit = SimpleNamespace(user_id="old", entry_key="key", cookie_header="session=original")
+        with patch.object(rehearsal, "Visitor") as visitor:
+            retry = visitor.return_value
+            retry.cookies.__iter__.return_value = [
+                SimpleNamespace(name="session", value="original")
+            ]
+            retry.request.return_value = {"user": {"id": "old"}}
+            with self.assertRaisesRegex(sandbox.SandboxOperationError, "not enforced"):
+                rehearsal._verify_entry_budget(self.generation, MagicMock(), visit)
+            self.assertEqual(retry.request.call_count, 2 * rehearsal.ENTRY_NETWORK_LIMIT + 1)
+
     def test_frontend_lifecycle_probe_rejects_other_paths(self) -> None:
         opener = MagicMock()
         with patch.object(rehearsal, "build_opener", return_value=opener):
@@ -157,6 +219,23 @@ class RehearsalTests(unittest.TestCase):
             with self.assertRaises(sandbox.SandboxOperationError):
                 rehearsal._database_counts(self.generation)
         docker.assert_not_called()
+
+    def test_database_configuration_rejects_retained_copies(self) -> None:
+        settings = {
+            "archive_mode": "off",
+            "max_wal_senders": "0",
+            "max_replication_slots": "0",
+            "logging_collector": "off",
+            "log_statement": "none",
+            "log_min_duration_statement": "-1",
+        }
+        with patch.object(rehearsal, "_database_probe", return_value=settings) as probe:
+            rehearsal._verify_database_settings(self.generation)
+            for name in settings:
+                self.assertIn(f"current_setting('{name}')", " ".join(probe.call_args.args[1]))
+                probe.return_value = {**settings, name: "unexpected"}
+                with self.subTest(name=name), self.assertRaises(sandbox.SandboxOperationError):
+                    rehearsal._verify_database_settings(self.generation)
 
     def test_private_backend_probe_uses_only_owned_internal_health_routes(self) -> None:
         with (
@@ -308,6 +387,31 @@ class RehearsalTests(unittest.TestCase):
                 rehearsal._verify_storage(self.generation)
         self.assertIn("outside its intended networks", str(error.exception))
 
+    def test_interrupted_reset_removes_only_the_exact_listener_before_resuming(self) -> None:
+        with (
+            patch.object(sandbox, "_owned_container", side_effect=[True, False, True]),
+            patch.object(sandbox, "_remove_owned_resource") as remove,
+            patch.object(rehearsal, "_verify_private_backend_status") as backend,
+            patch.object(sandbox, "destroy_generation") as destroy,
+            patch.object(rehearsal, "_removed") as removed,
+            patch.object(sandbox, "reconcile_orphaned_generations") as sweep,
+        ):
+            rehearsal._rehearse_interrupted_reset(self.generation)
+        remove.assert_called_once_with(
+            "container", f"{self.generation.prefix}-frontend", self.generation
+        )
+        backend.assert_called_once_with(self.generation, "/api/readiness", 200)
+        destroy.assert_called_once_with(self.generation)
+        removed.assert_called_once_with(self.generation)
+        sweep.assert_not_called()
+
+    def test_disposal_queries_only_this_generation_and_rejects_leftover_volumes(self) -> None:
+        with patch.object(sandbox, "docker", side_effect=["", "", "volume"]) as docker:
+            with self.assertRaisesRegex(sandbox.SandboxOperationError, "volume"):
+                rehearsal._removed(self.generation)
+        for query in docker.call_args_list:
+            self.assertIn(f"label={sandbox.LABEL}={self.generation.identifier}", query.args[0])
+
     @contextmanager
     def _main_patches(self, *, pilot_table=None, missing=None, dirty=None, stale_write=False):
         baseline = dict.fromkeys(rehearsal.TABLES, 0)
@@ -345,6 +449,13 @@ class RehearsalTests(unittest.TestCase):
             stack.enter_context(patch.object(rehearsal, "_verify_storage"))
             stack.enter_context(patch.object(rehearsal, "_verify_binding"))
             stack.enter_context(patch.object(rehearsal, "_removed"))
+            stack.enter_context(patch.object(rehearsal, "_verify_entry_budget", return_value=0))
+            stack.enter_context(patch.object(sandbox, "_wait_for_fresh_abuse_window"))
+            stack.enter_context(
+                patch.object(sandbox, "_owned_container", side_effect=[True, False, True])
+            )
+            stack.enter_context(patch.object(sandbox, "_remove_owned_resource"))
+            stack.enter_context(patch.object(rehearsal, "_verify_private_backend_status"))
             visitor = stack.enter_context(patch.object(rehearsal, "Visitor")).return_value
             visitor.request.return_value = {
                 "status": "anonymous",
@@ -355,7 +466,16 @@ class RehearsalTests(unittest.TestCase):
                 patch.object(
                     rehearsal,
                     "_database_counts",
-                    side_effect=[baseline, populated, replacement, after_retries],
+                    side_effect=[
+                        baseline,
+                        populated,
+                        populated,
+                        replacement,
+                        after_retries,
+                        populated,
+                        replacement,
+                        after_retries,
+                    ],
                 )
             )
             stack.enter_context(patch.object(rehearsal, "_populate", return_value=visits))
@@ -366,15 +486,22 @@ class RehearsalTests(unittest.TestCase):
             stderr = stack.enter_context(patch("sys.stderr", new_callable=io.StringIO))
             yield start, destroy, visitor, stdout, stderr
 
-    def test_main_replays_both_visitors_and_cleans_both_generations(self) -> None:
-        with self._main_patches() as (start, destroy, visitor, stdout, stderr):
+    def test_main_replays_both_visitors_after_expiry_and_interrupted_reset(self) -> None:
+        with (
+            self._main_patches() as (start, destroy, visitor, stdout, stderr),
+            patch.object(sandbox, "_wait_for_fresh_abuse_window") as boundary,
+        ):
             result = rehearsal.main(self.arguments)
         self.assertEqual(result, 0)
-        self.assertEqual(start.call_count, 2)
-        first, second = [call.args[0] for call in start.call_args_list]
-        self.assertNotEqual(first.identifier, second.identifier)
-        self.assertEqual([call.args[0] for call in destroy.call_args_list], [first, second, first])
-        visitor.enter.assert_called_once_with(second)
+        self.assertEqual(boundary.call_count, 2)
+        self.assertEqual(start.call_count, 3)
+        first, second, third = [call.args[0] for call in start.call_args_list]
+        self.assertEqual(len({first.identifier, second.identifier, third.identifier}), 3)
+        self.assertEqual(
+            destroy.call_args_list,
+            [call(first), call(second), call(third), call(second), call(first)],
+        )
+        self.assertEqual(visitor.enter.call_args_list, [call(second), call(third)])
         for n in (1, 2):
             cookie = f"recipe_lab_session=synthetic-credential-{n}; recipe_lab_csrf=fake"
             visitor.request.assert_any_call("/api/auth/session", cookie_header=cookie)
@@ -393,13 +520,30 @@ class RehearsalTests(unittest.TestCase):
                     for item in visitor.request.call_args_list
                     if item.args == (f"/api/recipe-drafts/{kind}-{n}/publish",)
                 ]
-                self.assertEqual([call["expected"] for call in calls], [401, 404])
-                self.assertEqual([call["cookie_header"] for call in calls], [cookie, None])
+                self.assertEqual([call["expected"] for call in calls], [401, 404] * 2)
+                self.assertEqual([call["cookie_header"] for call in calls], [cookie, None] * 2)
                 self.assertEqual(calls[0]["action_id"], calls[1]["action_id"])
                 self.assertEqual(calls[0]["body"], calls[1]["body"])
         for secret in ("synthetic-credential", "synthetic-key", "pending-"):
             self.assertNotIn(secret, stdout.getvalue() + stderr.getvalue())
         self.assertIn("PASS", stdout.getvalue())
+
+    def test_summary_requires_the_final_cleanup_to_succeed(self) -> None:
+        args = [*self.arguments, "--summary", "sandbox.json", "--lifetime-seconds", "120"]
+        with patch.object(rehearsal, "write_sandbox_summary") as write:
+            with self._main_patches() as (_start, destroy, _visitor, _stdout, stderr):
+                destroy.side_effect = [None] * 4 + [sandbox.SandboxOperationError("failed")]
+                self.assertEqual(rehearsal.main(args), 1)
+                self.assertIn("cleanup needs inspection", stderr.getvalue())
+                write.assert_not_called()
+            with self._main_patches():
+                self.assertEqual(rehearsal.main(args), 0)
+            write.assert_called_once_with(
+                Path("sandbox.json"),
+                backend_image=self.arguments[1],
+                frontend_image=self.arguments[3],
+                lifetime_seconds=120,
+            )
 
     def test_missing_visitor_or_derived_evidence_does_not_prove_removal(self) -> None:
         for table in (

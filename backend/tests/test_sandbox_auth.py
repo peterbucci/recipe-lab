@@ -1,7 +1,8 @@
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from secrets import token_urlsafe
 from uuid import UUID, uuid4
 
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
 
+import app.api.abuse as abuse_api
 import app.api.sandbox as sandbox_admission
 from app.api.routes import recipe_drafts
 from app.core.config import Settings, get_settings
@@ -175,8 +177,8 @@ class SandboxApi:
     settings: Settings
 
 
-@pytest.fixture(scope="module")
-def sandbox_database(postgres_url: str) -> Iterator[tuple[Engine, Settings]]:
+@contextmanager
+def _fresh_generation(postgres_url: str) -> Iterator[tuple[Engine, Settings]]:
     with isolated_postgres_engine(postgres_url) as engine:
         config = make_alembic_config()
         with engine.begin() as connection:
@@ -194,18 +196,31 @@ def sandbox_database(postgres_url: str) -> Iterator[tuple[Engine, Settings]]:
         yield engine, settings
 
 
+@pytest.fixture(scope="module")
+def sandbox_database(postgres_url: str) -> Iterator[tuple[Engine, Settings]]:
+    with _fresh_generation(postgres_url) as database:
+        yield database
+
+
+@contextmanager
+def _sandbox_client(engine: Engine, settings: Settings) -> Iterator[TestClient]:
+    with application_with_database(engine, expire_on_commit=False) as application:
+        application.dependency_overrides[get_settings] = lambda: settings
+        with TestClient(application, base_url="https://app.example.test") as client:
+            yield client
+
+
 @pytest.fixture
 def sandbox_api(sandbox_database: tuple[Engine, Settings]) -> Iterator[SandboxApi]:
     engine, original_settings = sandbox_database
     settings = original_settings.model_copy()
     with Session(engine) as session, session.begin():
         session.execute(delete(AbuseRateLimitBucket))
+        session.execute(delete(RecipeDraft))
         session.execute(delete(UserSession))
         session.execute(delete(User))
-    with application_with_database(engine, expire_on_commit=False) as application:
-        application.dependency_overrides[get_settings] = lambda: settings
-        with TestClient(application, base_url="https://app.example.test") as client:
-            yield SandboxApi(client, engine, settings)
+    with _sandbox_client(engine, settings) as client:
+        yield SandboxApi(client, engine, settings)
 
 
 def entry_payload(settings: Settings, entry_key: str | None = None) -> dict[str, str]:
@@ -236,6 +251,13 @@ def test_entry_status_and_cookies_no_staff_and_no_active_identity_replacement(
         "review_ingredient_requests": False,
         "moderate_recipe_reports": False,
     }
+    for path, code in (
+        ("/api/ingredient-requests", "catalog_curator_required"),
+        ("/api/moderation/recipe-reports", "recipe_moderator_required"),
+    ):
+        denied = client.get(path)
+        assert denied.status_code == 403
+        assert denied.json()["error"]["code"] == code
     assert first.headers["cache-control"] == "no-store"
     cookies = first.headers.get_list("set-cookie")
     assert any("HttpOnly" in cookie and "Secure" in cookie for cookie in cookies)
@@ -416,7 +438,13 @@ def test_expiry_after_draft_flush_rolls_back_only_the_pending_write(
         assert buckets_after > buckets_before
 
 
-def test_new_identity_does_not_bypass_network_entry_limits(sandbox_api: SandboxApi) -> None:
+def test_new_identity_does_not_bypass_network_entry_limits(
+    sandbox_api: SandboxApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Only the limiter's clock moves. The real session and generation remain active.
+    now = datetime.now(UTC).replace(second=20, microsecond=0)
+    monkeypatch.setattr(abuse_api, "utc_now", lambda: now)
+    sandbox_api.settings.abuse_rate_limit_window_seconds = 60
     sandbox_api.settings.abuse_rate_limit_auth_network = 1
     headers = {"Origin": "https://app.example.test"}
     first = sandbox_api.client.post(
@@ -433,8 +461,140 @@ def test_new_identity_does_not_bypass_network_entry_limits(sandbox_api: SandboxA
     )
     assert limited.status_code == 429
     assert limited.json()["error"]["code"] == "rate_limit_exceeded"
+    assert limited.headers["Retry-After"] == "40"
+    assert "set-cookie" not in limited.headers
     with Session(sandbox_api.engine) as session:
         assert session.scalar(select(func.count()).select_from(User)) == 1
+    now += timedelta(seconds=40)
+    recovered = sandbox_api.client.post(
+        "/api/auth/demo", json=entry_payload(sandbox_api.settings), headers=headers
+    )
+    assert recovered.status_code == 200
+    assert recovered.json()["user"]["id"] != first.json()["user"]["id"]
+
+
+def test_visitor_and_network_draft_limits_recover_at_the_minute_boundary(
+    sandbox_api: SandboxApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, settings = sandbox_api.client, sandbox_api.settings
+    settings.abuse_rate_limit_window_seconds = 60
+    settings.abuse_rate_limit_fork_account = 1
+    settings.abuse_rate_limit_fork_network = 3
+    now = datetime.now(UTC).replace(second=15, microsecond=0)
+    monkeypatch.setattr(abuse_api, "utc_now", lambda: now)
+    origin = {"Origin": "https://app.example.test"}
+
+    def enter() -> None:
+        client.cookies.clear()
+        client.post(
+            "/api/auth/demo", json=entry_payload(settings), headers=origin
+        ).raise_for_status()
+
+    def create_draft(expected_status: int) -> None:
+        csrf = client.cookies.get(AUTH_CSRF_COOKIE_NAME)
+        assert csrf
+        response = client.post(
+            "/api/recipe-drafts",
+            headers={**origin, "X-CSRF-Token": csrf, "Idempotency-Key": str(uuid4())},
+            json={"draft_kind": "original", "source_version_id": None},
+        )
+        assert response.status_code == expected_status
+        if expected_status == 429:
+            assert response.json()["error"]["code"] == "rate_limit_exceeded"
+            assert response.headers["Retry-After"] == "45"
+
+    enter()
+    create_draft(201)
+    create_draft(429)  # Only the first visitor has reached a limit.
+    enter()
+    create_draft(201)
+    enter()
+    create_draft(429)  # A fresh account still shares all three network attempts.
+    assert client.get("/api/recipe-drafts").json()["items"] == []
+    now += timedelta(seconds=45)
+    create_draft(201)
+    with Session(sandbox_api.engine) as session:
+        assert session.scalar(select(func.count()).select_from(RecipeDraft)) == 3
+
+
+def test_generation_capacity_survives_sign_out_and_recovers_on_fresh_schema(
+    sandbox_api: SandboxApi, postgres_url: str
+) -> None:
+    client, settings = sandbox_api.client, sandbox_api.settings
+    settings.sandbox_entry_global_limit = 1
+    origin = {"Origin": "https://app.example.test"}
+    payload = entry_payload(settings)
+    first = client.post("/api/auth/demo", json=payload, headers=origin)
+    assert first.status_code == 200
+    # Simulate a lost response. A retry at capacity must reissue the original
+    # cookies from committed data without extending the visit or allocating a slot.
+    original_session = client.cookies.get(AUTH_SESSION_COOKIE_NAME)
+    original_csrf = client.cookies.get(AUTH_CSRF_COOKIE_NAME)
+    assert original_session and original_csrf
+    client.cookies.clear()
+    retry = client.post("/api/auth/demo", json=payload, headers=origin)
+    assert retry.status_code == 200
+    assert retry.json()["user"]["id"] == first.json()["user"]["id"]
+    assert client.cookies.get(AUTH_SESSION_COOKIE_NAME) == original_session
+    assert datetime.fromisoformat(retry.json()["expires_at"]) == datetime.fromisoformat(
+        first.json()["expires_at"]
+    )
+    assert client.cookies.get(AUTH_CSRF_COOKIE_NAME) == original_csrf
+    logout = client.post("/api/auth/logout", headers={**origin, "X-CSRF-Token": original_csrf})
+    assert logout.status_code == 204
+    full = client.post("/api/auth/demo", json=entry_payload(settings), headers=origin)
+    assert full.status_code == 429
+    assert full.json()["error"]["code"] == "demo_capacity_reached"
+    assert 0 < int(full.headers["Retry-After"]) <= 3600
+    assert "set-cookie" not in full.headers
+    with Session(sandbox_api.engine) as session:
+        assert session.scalar(select(func.count()).select_from(SandboxVisitorEntry)) == 1
+
+    with _fresh_generation(postgres_url) as (engine, replacement):
+        replacement.sandbox_entry_global_limit = 1
+        # An equivalent non-UTC representation must work even on a UTC database host.
+        deadline = replacement.sandbox_expires_at
+        assert deadline
+        replacement.sandbox_expires_at = deadline.astimezone(timezone(timedelta(hours=-5)))
+        with _sandbox_client(engine, replacement) as fresh:
+            stale = fresh.post("/api/auth/demo", json=payload, headers=origin)
+            assert stale.status_code == 409
+            assert stale.json()["error"]["code"] == "demo_generation_changed"
+            new = fresh.post("/api/auth/demo", json=entry_payload(replacement), headers=origin)
+            assert new.status_code == 200
+            assert new.json()["user"]["id"] != first.json()["user"]["id"]
+            assert datetime.fromisoformat(new.json()["expires_at"]) == deadline
+
+
+def test_demo_cannot_enable_tracking_or_export_even_with_local_pilot_flags(
+    sandbox_api: SandboxApi,
+) -> None:
+    client, settings = sandbox_api.client, sandbox_api.settings
+    settings.app_environment = "local"
+    settings.member_recommendations_enabled = True
+    settings.recommendation_collection_enabled = True
+    origin = {"Origin": "https://app.example.test"}
+    client.post("/api/auth/demo", json=entry_payload(settings), headers=origin).raise_for_status()
+    csrf = client.cookies.get(AUTH_CSRF_COOKIE_NAME)
+    assert csrf
+    headers = {**origin, "X-CSRF-Token": csrf}
+    path = "/api/my/recommendations"
+    shelf = client.get(path).json()
+    assert shelf["mode"] == "disabled" and shelf["items"] == [] and shelf["receipt"] is None
+    suggestion = {"receipt": "synthetic", "position": 0, "recipe_version_id": str(uuid4())}
+    for denied in (
+        client.get(f"{path}/settings"),
+        client.get(f"{path}/export"),
+        client.put(
+            f"{path}/settings",
+            headers=headers,
+            json={"personalized": True, "track_displays": True, "contribute": True},
+        ),
+        client.post(f"{path}/displays", headers=headers, json=suggestion),
+        client.post(f"{path}/dismissals", headers=headers, json=suggestion),
+    ):
+        assert denied.status_code == 403
+        assert denied.json()["error"]["code"] == "recommendation_pilot_disabled"
 
 
 def test_disabled_demo_hides_configuration_and_cannot_issue_a_session(

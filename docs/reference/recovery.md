@@ -479,11 +479,12 @@ The public portfolio sandbox does not use this backup/restore procedure.
 
 A sandbox generation has no durable database backup and no user-data recovery path.
 
-When a generation expires or must be replaced:
+When a generation expires or needs replacement, follow these steps.
 
-1. close its ingress;
-2. stop its writers;
-3. remove only resources owned by that exact generation;
-4. create a fresh generation with fresh secrets and empty storage.
+1. Close its ingress.
+2. Stop its writers.
+3. Remove only resources owned by that exact generation and verify disposal.
+4. Wait for the next rate-limit window, then create a fresh generation with new secrets and empty storage.
+5. Verify the generation binding and the reviewed seed state before admitting visitors.
 
-See [Operations](../operations.md#portfolio-sandbox) for the generation lifecycle and rehearsal procedure.
+The same rules apply to an application rollback. If isolation or disposal is uncertain, keep entry closed and follow the [operator recovery procedure](../portfolio-sandbox-deployment.md#fail-stop-recovery). See [Operations](../operations.md#portfolio-sandbox) for the generation lifecycle and rehearsal procedure.
