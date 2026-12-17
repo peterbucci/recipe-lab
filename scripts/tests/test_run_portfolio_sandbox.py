@@ -14,8 +14,36 @@ from uuid import UUID
 from scripts import run_portfolio_sandbox as sandbox
 
 
+def database_record(generation: sandbox.Generation) -> dict:
+    return {
+        "Id": "b" * 64,
+        "Name": f"/{generation.prefix}-db",
+        "Config": {
+            "Labels": {sandbox.LABEL: str(generation.identifier)},
+            "Env": [
+                f"POSTGRES_DB={generation.database_name}",
+                "POSTGRES_USER=recipe_lab_sandbox",
+                "POSTGRES_PASSWORD=test-only",
+                "PGDATA=/var/lib/postgresql/data",
+                f"SANDBOX_EXPIRES_EPOCH={int(generation.expires_at.timestamp())}",
+            ],
+        },
+        "Mounts": [],
+        "HostConfig": {
+            "AutoRemove": True,
+            "RestartPolicy": {"Name": "no"},
+            "LogConfig": {"Type": "none"},
+            "Memory": 128,
+            "MemorySwap": 128,
+            "Tmpfs": {sandbox.DATABASE_PATH: "rw,nosuid,noexec,size=512m"},
+        },
+    }
+
+
 class PortfolioSandboxTests(unittest.TestCase):
     def setUp(self) -> None:
+        self.enterContext(patch.object(sandbox, "_wait_for_fresh_abuse_window"))
+        self.enterContext(patch.object(sandbox, "_confirm_disposal"))
         start = datetime.now(UTC)
         self.generation = sandbox.Generation(
             UUID("40000000-0000-4000-8000-000000000001"),
@@ -59,6 +87,8 @@ class PortfolioSandboxTests(unittest.TestCase):
                 return ""
             if arguments[:2] == ["container", "inspect"]:
                 identifier = arguments[2]
+                if names_by_identifier[identifier].endswith("-db"):
+                    return json.dumps([{**database_record(self.generation), "Id": identifier}])
                 return json.dumps(
                     [
                         {
@@ -293,6 +323,7 @@ class PortfolioSandboxTests(unittest.TestCase):
             with (
                 patch.dict(os.environ, {sandbox.TRUSTED_PROXY_PROOF_ENV: "a" * 64}),
                 patch.object(sandbox, "docker", side_effect=command),
+                patch.object(sandbox, "_owned_container_identifier", return_value="b" * 64),
                 patch.object(sandbox, "_verify_published_listener") as listener,
             ):
                 sandbox.start_generation(
@@ -332,6 +363,9 @@ class PortfolioSandboxTests(unittest.TestCase):
         )
         assert backend_env is not None
         self.assertEqual(backend_env["SANDBOX_CONTACT_URL"], "mailto:me@peterbucci.com")
+        self.assertEqual(backend_env["ABUSE_RATE_LIMIT_WINDOW_SECONDS"], "60")
+        initialize = next(args[-1] for args, _ in commands if "initialize" in args[-1])
+        self.assertIn("app.seeds load && python -m app.sandbox verify-clean", initialize)
         frontend_env = next(
             env
             for args, env in commands
@@ -1057,6 +1091,168 @@ class PortfolioSandboxTests(unittest.TestCase):
         start.assert_called_once()
         destroy.assert_called_once_with(start.call_args.args[0])
         self.assertNotIn("private heartbeat diagnostic", stderr.getvalue())
+
+
+class VerifiedResetTests(unittest.TestCase):
+    def setUp(self) -> None:
+        now = datetime.now(UTC)
+        self.generation = sandbox.Generation(
+            UUID("40000000-0000-4000-8000-000000000001"), now, now + timedelta(hours=24)
+        )
+
+    def test_previous_fixed_window_expires_before_a_new_generation(self) -> None:
+        with (
+            patch.object(sandbox.time, "time", side_effect=[122.25, 180.0]),
+            patch.object(sandbox.time, "sleep") as sleep,
+        ):
+            sandbox._wait_for_fresh_abuse_window()
+        sleep.assert_called_once_with(57.75)
+        with (
+            patch.object(sandbox.time, "time", side_effect=[179.8, 179.0]),
+            patch.object(sandbox.time, "sleep"),
+            self.assertRaises(sandbox.SandboxOperationError),
+        ):
+            sandbox._wait_for_fresh_abuse_window()
+
+    def test_refuse_storage_with_a_matching_name_and_label_but_unsafe_configuration(self) -> None:
+        for override in (
+            {"Tmpfs": {}},
+            {"MemorySwap": 512},
+            {"RestartPolicy": {"Name": "always"}},
+            {"AutoRemove": False},
+            {"LogConfig": {"Type": "json-file"}},
+            {"PortBindings": {"5432/tcp": [{"HostPort": "5432"}]}},
+        ):
+            record = database_record(self.generation)
+            record["HostConfig"].update(override)
+            with self.subTest(override=override), self.assertRaises(sandbox.SandboxOwnershipError):
+                sandbox._validate_disposable_database(record, self.generation.identifier)
+
+    def test_orphan_discovery_rejects_mixed_storage_before_any_removal(self) -> None:
+        for field in ("POSTGRES_DB=production", "POSTGRES_USER=other", "PGDATA=/disk", None):
+            record = database_record(self.generation)
+            if field:
+                record["Config"]["Env"].append(field)
+            else:
+                record["Mounts"].append({"Type": "volume"})
+            with (
+                self.subTest(field=field),
+                patch.object(sandbox, "_inspect_labeled_resources", return_value=[record]),
+                patch.object(sandbox, "destroy_generation") as destroy,
+                self.assertRaises(sandbox.SandboxOwnershipError),
+            ):
+                sandbox.reconcile_orphaned_generations()
+            destroy.assert_not_called()
+
+    def test_overdue_orphan_is_removed_but_cannot_reopen_unattended(self) -> None:
+        record = database_record(self.generation)
+        record["Config"]["Env"].append("SANDBOX_EXPIRES_EPOCH=1")
+        with (
+            patch.object(sandbox, "_inspect_labeled_resources", side_effect=[[record], []]),
+            patch.object(sandbox, "destroy_generation") as destroy,
+            self.assertRaises(sandbox.SandboxVerificationError),
+        ):
+            sandbox.reconcile_orphaned_generations()
+        self.assertEqual(destroy.call_args.args[0].identifier, self.generation.identifier)
+
+    def test_disposal_finds_renamed_containers_networks_and_volumes_without_deleting(self) -> None:
+        for kind in ("container", "network", "volume"):
+            with (
+                self.subTest(kind=kind),
+                patch.object(
+                    sandbox,
+                    "docker",
+                    side_effect=lambda args, match=kind, **_: (
+                        "leftover" if args[0] == match else ""
+                    ),
+                ) as command,
+                self.assertRaises(sandbox.SandboxVerificationError),
+            ):
+                sandbox._confirm_disposal()
+            for call in command.call_args_list:
+                self.assertEqual(call.args[0][1], "ls")
+                self.assertIn(f"label={sandbox.LABEL}", call.args[0])
+
+    def test_no_listener_if_seed_verification_fails(self) -> None:
+        commands = []
+
+        def docker(args: list[str], **_kwargs: object) -> str:
+            commands.append(args)
+            if "verify-clean" in args[-1]:
+                raise sandbox.SandboxOperationError("private database error")
+            return args[-1] if args[0] == "image" else ""
+
+        with (
+            patch.object(sandbox, "docker", side_effect=docker),
+            patch.object(sandbox, "_owned_container_identifier", return_value="b" * 64),
+            self.assertRaises(sandbox.SandboxVerificationError),
+        ):
+            sandbox.start_generation(
+                self.generation,
+                backend_image="sha256:" + "a" * 64,
+                frontend_image="sha256:" + "b" * 64,
+                origin="https://portfolio.example",
+                contact_url="mailto:me@example.test",
+                port=3100,
+            )
+        self.assertFalse(any("--publish" in command for command in commands))
+        self.assertFalse(
+            any(f"{self.generation.prefix}-backend" in command for command in commands)
+        )
+
+    def test_reset_barrier_covers_scheduled_stop_failed_verification_and_late_proof(self) -> None:
+        for failure in ("", "seed", "disposal", "overdue"):
+            start = self.generation.started_at.replace(microsecond=0)
+            finish = start + timedelta(hours=24, seconds=61 if failure == "overdue" else 1)
+            clock = MagicMock(wraps=datetime)
+            clock.now.side_effect = [start, finish]
+            rejected = sandbox.SandboxVerificationError("sensitive")
+            with (
+                self.subTest(failure=failure),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(sandbox, "datetime", clock),
+                patch.object(sandbox, "_wait_for_fresh_abuse_window") as wait,
+                patch.object(sandbox, "reconcile_orphaned_generations", return_value=0),
+                patch.object(
+                    sandbox,
+                    "_confirm_disposal",
+                    side_effect=[None, rejected if failure == "disposal" else None],
+                ),
+                patch.object(
+                    sandbox, "start_generation", side_effect=rejected if failure == "seed" else None
+                ) as boot,
+                patch.object(sandbox, "monitor_generation"),
+                patch.object(sandbox, "destroy_generation") as destroy,
+                patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                patch("sys.stdout", new_callable=io.StringIO) as stdout,
+            ):
+                result = sandbox.main(
+                    [
+                        "--backend-image",
+                        "sha256:" + "a" * 64,
+                        "--frontend-image",
+                        "sha256:" + "b" * 64,
+                        "--origin",
+                        "https://portfolio.example",
+                        "--contact-url",
+                        "mailto:me@example.test",
+                        "--state-directory",
+                        directory,
+                        "--heartbeat-directory",
+                        directory,
+                        "--once",
+                    ]
+                )
+                self.assertEqual(result, sandbox.FAIL_STOP_EXIT_CODE if failure else 0)
+                self.assertEqual((Path(directory) / "fail-stop").exists(), bool(failure))
+                wait.assert_called_once()
+                boot.assert_called_once()
+                destroy.assert_called_once_with(boot.call_args.args[0])
+                self.assertNotIn("sensitive", stderr.getvalue())
+                self.assertIn("sandbox_generation_start expires_at=", stdout.getvalue())
+                self.assertEqual(
+                    "sandbox_generation_disposed" in stdout.getvalue(), failure in ("", "seed")
+                )
 
 
 if __name__ == "__main__":

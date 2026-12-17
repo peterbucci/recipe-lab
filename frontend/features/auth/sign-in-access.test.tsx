@@ -14,9 +14,10 @@ const guest = { status: "authenticated", temporary: true, expires_at: availabili
   user: { id: "visitor", handle: "demo-visitor", display_name: "Demo visitor" } };
 
 beforeEach(() => {
+  vi.setSystemTime(new Date("2026-09-17T11:00:00Z"));
   vi.stubGlobal("navigator", { locks: { request: async (_name: string, _options: unknown, callback: () => unknown) => callback() } });
 });
-afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 function show() {
   return render(
@@ -41,7 +42,8 @@ describe("sandbox entry", () => {
     expect(screen.queryByText(/No uploads/)).toBeNull();
     expect(screen.getByRole("link", { name: "Contact me@peterbucci.com" }))
       .toHaveAttribute("href", "mailto:me@peterbucci.com");
-    expect(screen.getByText(/Thu, Sep 17 at 12:00 PM GMT/)).toBeVisible();
+    expect(screen.getByText(/Thu, Sep 17 at 12:00:00 PM GMT/)).toBeVisible();
+    expect(screen.getByText(/at most 24 hours/)).toHaveTextContent(/may reset early/);
     expect(screen.queryByRole("link", { name: "Continue to secure sign in" })).toBeNull();
     fireEvent.click(entry);
     await screen.findByRole("button", { name: "Continue to the app" });
@@ -98,6 +100,59 @@ describe("sandbox entry", () => {
     expect(fresh.entry_key).not.toBe(original.entry_key);
     expect(fresh.generation_id).toBe(current.generation_id);
     expect(navigation.replace).toHaveBeenCalledWith("/recipes/new");
+  });
+
+  it("requires a new availability check during maintenance without replaying entry", async () => {
+    const request = vi.fn().mockResolvedValueOnce(Response.json(availability))
+      .mockResolvedValueOnce(Response.json({ status: "anonymous" }))
+      .mockResolvedValueOnce(Response.json({ error: { code: "sandbox_unavailable" } }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json(availability));
+    vi.stubGlobal("fetch", request);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Start the demo" }));
+    const error = await screen.findByRole("alert");
+    expect(error).toHaveFocus();
+    expect(error).toHaveTextContent("unavailable or resetting");
+    expect(screen.queryByRole("button", { name: "Start the demo" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry sign-in options" }));
+    expect(await screen.findByRole("button", { name: "Start the demo" })).toHaveFocus();
+    expect(request.mock.calls.map(([, init]) => init.method)).toEqual(["GET", "GET", "POST", "GET"]);
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("rejects an entry that arrives after the visit expired before the timer ran", async () => {
+    const request = vi.fn().mockResolvedValueOnce(Response.json(availability))
+      .mockResolvedValueOnce(Response.json({ status: "anonymous" }))
+      .mockImplementationOnce(async () => {
+        vi.setSystemTime(new Date(guest.expires_at));
+        return Response.json(guest);
+      });
+    vi.stubGlobal("fetch", request);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Start the demo" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This demo ended.");
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(navigation.refresh).not.toHaveBeenCalled();
+  });
+
+  it("drops an in-flight entry when a suspended tab returns after reset", async () => {
+    const entry = deferred<Response>();
+    const request = vi.fn().mockResolvedValueOnce(Response.json(availability))
+      .mockResolvedValueOnce(Response.json({ status: "anonymous" }))
+      .mockReturnValueOnce(entry.promise);
+    vi.stubGlobal("fetch", request);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Start the demo" }));
+    await screen.findByRole("button", { name: "Starting demo…" });
+    await act(async () => { await Promise.resolve(); });
+    vi.setSystemTime(new Date(availability.expires_at));
+    fireEvent(window, new Event("pageshow"));
+    expect(screen.getByRole("alert")).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Retry sign-in options" })).toBeVisible();
+    expect(request.mock.calls[2][1].signal.aborted).toBe(true);
+    await act(async () => entry.resolve(Response.json(guest)));
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(navigation.refresh).not.toHaveBeenCalled();
   });
 
   it("does not navigate when a delayed entry completes after leaving the page", async () => {

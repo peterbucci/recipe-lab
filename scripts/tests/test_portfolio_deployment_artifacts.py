@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import yaml
+
 REPOSITORY = Path(__file__).parents[2]
 WORKFLOW = REPOSITORY / ".github" / "workflows" / "publish-portfolio-sandbox.yml"
 UNIT = REPOSITORY / "deploy" / "systemd" / "recipe-lab-portfolio-sandbox.service"
@@ -57,6 +59,10 @@ def test_host_service_preserves_the_fail_stop_and_proxy_boundaries() -> None:
     environment = ENVIRONMENT.read_text(encoding="utf-8")
 
     assert "RestartPreventExitStatus=78" in unit
+    assert "StartLimitIntervalSec=5min" in unit
+    assert "StartLimitBurst=3" in unit
+    assert "RestartSec=15s" in unit
+    assert "--lifetime-seconds 86400" in unit
     assert "LimitCORE=0" in unit
     assert "MemoryMax=256M" in unit
     assert "MemorySwapMax=0" in unit
@@ -83,6 +89,29 @@ def test_runbook_keeps_readiness_proof_and_public_routing_fail_closed() -> None:
     assert "Keep `recipe-lab-sandbox-proxy-proof`" in runbook
     assert "Keep `supervisor.lock`" in runbook
     assert "Do not use `docker system prune`" in runbook
+
+
+def test_https_demo_uses_one_proxy_owned_budget_across_content_resets() -> None:
+    runbook = RUNBOOK.read_text(encoding="utf-8")
+    example = runbook.split("```yaml\n", 1)[1].split("\n```", 1)[0]
+    http = yaml.safe_load(example)["http"]
+    middleware = http["middlewares"]
+    router = http["routers"]["recipe-lab-sandbox"]
+
+    # The proxy must replace any user-supplied bucket name before grouping requests.
+    proof = "recipe-lab-sandbox-proxy-proof"
+    limit = "recipe-lab-sandbox-limit"
+    assert router["middlewares"] == [proof, limit, "recipe-lab-sandbox-staging-auth"]
+    assert middleware[proof]["headers"]["customRequestHeaders"]["X-Recipe-Lab-Bucket"] == (
+        "portfolio"
+    )
+    assert middleware[limit]["rateLimit"] == {
+        "average": 20,
+        "period": "1s",
+        "burst": 80,
+        "sourceCriterion": {"requestHeaderName": "X-Recipe-Lab-Bucket"},
+    }
+    assert router["observability"] == {"accessLogs": False, "metrics": False, "tracing": False}
 
 
 def test_runbook_maps_classic_and_containerd_runtime_image_identities() -> None:

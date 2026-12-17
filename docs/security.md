@@ -260,7 +260,9 @@ action or displaying a browser API result. A stale tab keeps local edits
 visible and offers to open the demo separately. It cannot resume the old
 account by starting another visit.
 
-Provider reauthentication and normal account deletion are not available in this environment. The demo generation is temporary and can be replaced as a whole; operational isolation and cleanup are documented in [Operations](operations.md#portfolio-sandbox).
+Provider reauthentication and normal account deletion are unavailable here. The hosted demo replaces the entire environment by its shared 24-hour deadline. See [sandbox retention](operations.md#sandbox-retention) for the exact limits on visitor data, derived records and copies.
+
+The API still commits abuse attempts before the protected operation. The hosted supervisor rotates the hashing secret and destroys the counters with the old database. It waits for the next fixed 60-second window before opening a replacement, including after early disposal or restart. A [separate proxy limit](portfolio-sandbox-deployment.md#7-add-a-protected-coolify-route) protects the route across content resets without transferring network or account identifiers to the next generation.
 
 The demo environment must not be treated as a shortcut around the normal security model.
 

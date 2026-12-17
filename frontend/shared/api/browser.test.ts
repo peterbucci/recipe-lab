@@ -27,6 +27,71 @@ afterEach(() => {
 });
 
 describe("same-origin browser API transport", () => {
+  it("does not replay a read against a new generation during reset", async () => {
+    const release = bindBrowserSession();
+    const expired = vi.fn();
+    window.addEventListener(AUTH_SESSION_EXPIRED_EVENT, expired);
+    const request = vi.fn().mockResolvedValueOnce(
+      Response.json({ error: { code: "sandbox_unavailable" } }, { status: 503 }),
+    );
+    vi.stubGlobal("fetch", request);
+    try {
+      await expect(browserApiRequest("/api/recipe-drafts", {
+        kind: "query", errorContract: ERROR_CONTRACT,
+      })).rejects.toMatchObject({ status: 503, code: "sandbox_unavailable" });
+      expect(expired).toHaveBeenCalledOnce();
+      await expect(browserApiRequest("/api/recipe-drafts", {
+        kind: "query", errorContract: ERROR_CONTRACT,
+      })).rejects.toMatchObject({ reason: "not_sent", status: 401 });
+      expect(request).toHaveBeenCalledOnce();
+    } finally {
+      window.removeEventListener(AUTH_SESSION_EXPIRED_EVENT, expired);
+      release();
+    }
+  });
+
+  it("discards a delayed publication when another tab changes the cookie", async () => {
+    const release = bindBrowserSession();
+    const request = vi.fn().mockImplementationOnce(async () => {
+      document.cookie = `${CSRF_COOKIE_NAME}=replacement; Path=/`;
+      return Response.json({ recipe_version_id: "previous" }, { status: 201 });
+    });
+    vi.stubGlobal("fetch", request);
+    try {
+      await expect(browserApiRequest("/api/recipe-drafts/one/publish", {
+        kind: "mutation", method: "POST", identity: IDENTITY,
+        csrf: "member", errorContract: ERROR_CONTRACT,
+      })).rejects.toMatchObject({ status: 401, reason: "invalid_response", outcome: "unknown" });
+      expect(request).toHaveBeenCalledOnce();
+    } finally {
+      release();
+    }
+  });
+
+  it("ignores a late 401 from an old binding without expiring a replacement", async () => {
+    let release = bindBrowserSession();
+    const expired = vi.fn();
+    window.addEventListener(AUTH_SESSION_EXPIRED_EVENT, expired);
+    const request = vi.fn().mockImplementationOnce(async () => {
+      release();
+      document.cookie = `${CSRF_COOKIE_NAME}=fresh; Path=/`;
+      release = bindBrowserSession();
+      return Response.json({ error: { code: "authentication_required" } }, { status: 401 });
+    }).mockResolvedValueOnce(Response.json({ items: [] }));
+    vi.stubGlobal("fetch", request);
+    const load = () => browserApiRequest("/api/recipe-drafts", {
+      kind: "query", errorContract: ERROR_CONTRACT,
+    });
+    try {
+      await expect(load()).rejects.toMatchObject({ reason: "aborted" });
+      expect(expired).not.toHaveBeenCalled();
+      await expect(load()).resolves.toMatchObject({ data: { items: [] } });
+    } finally {
+      window.removeEventListener(AUTH_SESSION_EXPIRED_EVENT, expired);
+      release();
+    }
+  });
+
   it("drops a delayed read and prevents further reads when the bound session changes", async () => {
     const release = bindBrowserSession();
     const request = vi.fn<typeof fetch>().mockImplementationOnce(async () => {

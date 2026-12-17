@@ -32,7 +32,7 @@ afterEach(() => {
 const visitor = {
   status: "authenticated" as const,
   temporary: true,
-  expires_at: "2027-01-01T12:00:00Z",
+  expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
   user: { id: "demo-a", handle: "demo-a", display_name: "Visitor A" },
 };
 

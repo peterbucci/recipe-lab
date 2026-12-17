@@ -1,6 +1,6 @@
 # Portfolio sandbox deployment
 
-This runbook deploys Recipe Lab as a disposable demonstration on the existing EC2 host. Coolify's Traefik proxy owns DNS-facing HTTPS. A systemd service owns the sandbox supervisor, which creates a fresh frontend, backend, and tmpfs PostgreSQL generation and destroys it no later than 24 hours later.
+This runbook deploys Recipe Lab as a disposable demonstration on the existing EC2 host. Coolify's Traefik proxy owns DNS-facing HTTPS. A systemd service owns the sandbox supervisor. Each generation gets a fresh frontend, backend and tmpfs PostgreSQL database with a shared deadline 24 hours after creation. Review the [retention inventory](operations.md#sandbox-retention) before enabling the route.
 
 This is not the persistent-production profile. It has no database volume, database backup, OIDC login, or restore path. Never deploy `compose.yaml` for this purpose.
 
@@ -264,7 +264,7 @@ sudo -u recipe-lab-sandbox -- \
     --frontend-image "$frontend_id"
 ```
 
-The rehearsal must prove independent visitors, normal demo mutations, expiry, full replacement, and rejection of stale cookies/content. It uses loopback TLS and does not certify Coolify, the EC2 firewall, systemd, or host backup policy.
+The rehearsal must prove that a replacement contains only reviewed seed state, including derived records. Verify that both visitors' drafts, publications, forks, interactions and reports are gone and that stale sessions and publication retries fail. Loopback TLS cannot certify Coolify, the EC2 firewall, systemd or host backup policy.
 
 ## 6. Install the fail-closed host service
 
@@ -302,7 +302,7 @@ sudo systemctl enable --now recipe-lab-portfolio-sandbox.service
 
 Replace every placeholder in `sandbox.env`. Set the two IDs resolved in step 3, the final HTTPS origin, a public contact URL or `mailto:` address, the verified private host-gateway IP, and the certified proxy IP/CIDR.
 
-Check the service without printing container environments:
+Allow up to 60 seconds for the next UTC minute boundary before startup begins. This protects the application rate-limit window even after a restart. Check the service without printing container environments.
 
 ```bash
 sudo systemctl status recipe-lab-portfolio-sandbox.service --no-pager
@@ -318,11 +318,17 @@ The unit runs with a root-owned release tree, a dedicated user, a read-only host
 The state directory is `/var/lib/recipe-lab-sandbox`:
 
 - `supervisor.lock` is held for the process lifetime and prevents a second supervisor. Keep it during normal recovery.
-- `fail-stop` records cleanup or ownership uncertainty without visitor details. Exit status `78` prevents systemd from restarting into uncertainty.
+- `fail-stop` records verification, cleanup or ownership uncertainty without visitor details. Exit status `78` prevents systemd from restarting into uncertainty.
 
 The runtime directory is `/run/recipe-lab-sandbox`. Each generation receives one empty, randomly named heartbeat file that is mounted read-only into its frontend. The supervisor touches that exact inode every 10 seconds while healthy. Before cleanup or a controlled failure it marks the inode stale and unlinks the host name; after an abrupt supervisor death, readiness fails within the 30-second freshness limit even if Docker cleanup cannot run. These files contain no visitor data and are invalidated conservatively at the next startup.
 
 Never create, replace, edit, touch, chmod, or delete heartbeat files while the service is running. Stop and investigate the service if an operator believes heartbeat repair is needed.
+
+Before launch, configure an independent host monitor. It must keep watching the deadline even when the supervisor stops or the host disappears.
+
+- On `sandbox_generation_start expires_at=<UTC timestamp>`, arm an alarm for the ISO 8601 timestamp plus 60 seconds. Clear it only on `sandbox_generation_disposed expires_at=<same UTC timestamp>` or after an operator verifies disposal. A fresh readiness response cannot clear the alarm.
+- Page the operator when the alarm fires, when the unit exits `78`, on a `fail-stop` marker or when restart attempts are exhausted. The unit allows three starts in five minutes with 15 seconds between failure restarts.
+- Forward only UTC timestamps, service state and sanitized outcomes. [Withdraw traffic](#early-reset-and-disposal) on a missing monitor or unverified reset.
 
 ## 7. Add a protected Coolify route
 
@@ -340,6 +346,7 @@ http:
       service: recipe-lab-sandbox
       middlewares:
         - recipe-lab-sandbox-proxy-proof
+        - recipe-lab-sandbox-limit
         - recipe-lab-sandbox-staging-auth
       tls:
         certResolver: letsencrypt
@@ -365,6 +372,15 @@ http:
       headers:
         customRequestHeaders:
           X-Recipe-Lab-Proxy-Proof: '<same-64-character-lowercase-hex-secret>'
+          X-Recipe-Lab-Bucket: portfolio
+
+    recipe-lab-sandbox-limit:
+      rateLimit:
+        average: 20
+        period: 1s
+        burst: 80
+        sourceCriterion:
+          requestHeaderName: X-Recipe-Lab-Bucket
 
     recipe-lab-sandbox-staging-auth:
       basicAuth:
@@ -389,7 +405,11 @@ http:
           - url: http://host.docker.internal:3100
 ```
 
-The header middleware overwrites any proof value supplied by a visitor; it must contain the exact value installed as `TRUSTED_PROXY_PROOF_SECRET`. Treat this dynamic configuration as sensitive and do not export it into tickets or screenshots. Router-level access-log, metric, and trace disabling prevents this public demo route from inheriting a more expansive global collection policy. Traefik documents these [per-router observability controls](https://doc.traefik.io/traefik/reference/routing-configuration/http/routing/observability/) and the [file-provider service health check](https://doc.traefik.io/traefik/reference/routing-configuration/other-providers/file/).
+The [headers middleware](https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/headers/) must run first. It overwrites any visitor-supplied proof with the exact `TRUSTED_PROXY_PROOF_SECRET` and sets a separate constant bucket name. Keep this configuration out of tickets and screenshots.
+
+The [rate limiter](https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/ratelimit/) gives the whole HTTPS demo a burst of 80 requests and refills at 20 requests per second. The single Traefik instance keeps this bucket in memory across application resets. It holds no addresses, cookies, identities or content. Leave the proxy running during scheduled replacements. Reloading the middleware or restarting the proxy can reset the bucket. Additional proxy replicas would each have their own allowance and require a new capacity review.
+
+Keep [per-router observability](https://doc.traefik.io/traefik/reference/routing-configuration/http/routing/observability/) disabled and use the [service health check](https://doc.traefik.io/traefik/reference/routing-configuration/other-providers/file/) for admission.
 
 After Coolify accepts the configuration:
 
@@ -412,12 +432,14 @@ Complete and retain bounded, sanitized evidence for issue #279 before public acc
 6. **Lifecycle:** two independent visitors can use the demo; generation expiry destroys their content; the next generation rejects both old sessions; a systemd restart cleans or reconciles only exact labeled resources.
 7. **Failure behavior:** killing each sandbox container withdraws readiness and stops the generation; killing the supervisor makes readiness fail within the heartbeat deadline; simulated cleanup uncertainty invalidates the heartbeat, writes `fail-stop`, returns `78`, and does not restart or admit traffic.
 8. **Capacity:** record peak host memory, disk, and CPU during startup and two active visitors. Keep the `t3.medium` only if MAGE and the sandbox retain safe headroom.
+9. **Reset protection.** Under staging protection, verify the same HTTPS throttle before and after replacement. Vary the client-supplied bucket header in a bounded check and require one shared allowance, a `429` when exhausted and recovery as it refills. Verify the application’s network and account limits separately. Confirm that a new generation starts only after cleanup and the next rate-limit boundary.
+10. **Incident response.** Prove the operator receives the failure alert, run an early reset under staging protection, and check the [retention inventory](operations.md#sandbox-retention) against provider settings. Check that visitor API responses and rendered pages bypass caches. Keep only pass/fail, times and release identifiers.
 
 Reset the staging generation after certification so test accounts and mutations are destroyed.
 
 ## 9. Open public routing
 
-Public launch is one small change: remove only the `recipe-lab-sandbox-staging-auth` middleware from the HTTPS router, then delete the now-unused Basic Auth block. Keep `recipe-lab-sandbox-proxy-proof`. Do not change the proof secret, service URL, TLS, HTTP redirect, health check, observability, firewall, listener, or trusted-proxy configuration.
+For public launch, remove only the `recipe-lab-sandbox-staging-auth` middleware from the HTTPS router, then delete the now-unused Basic Auth block. Keep `recipe-lab-sandbox-proxy-proof` followed by `recipe-lab-sandbox-limit`. Do not change the proof secret, service URL, TLS, HTTP redirect, health check, observability, firewall, listener, or trusted-proxy configuration.
 
 Verify from a new browser session and a separate network:
 
@@ -431,17 +453,27 @@ This completes the deployment portion of issue #21. Portfolio screenshots and pu
 
 ## Rollback and fail-stop recovery
 
+### Early reset and disposal
+
+For a report of personal or abusive content, an overdue reset or a failed storage check, act immediately.
+
+1. **Withdraw public access.** Reinstate the staging guard on this router or disable the route. Confirm that a fresh unauthenticated request cannot read recipes or enter the demo. Withdrawal alone leaves data in the generation.
+2. **Stop the supervisor.** Run `sudo systemctl stop recipe-lab-portfolio-sandbox.service`. This ends **all** visits. Do not edit published rows, rerun the additive seed loader, delete individual accounts or touch persistent environments.
+3. **Verify disposal.** Confirm the unit stopped, the listener closed, the old containers and networks are absent using the [ownership checks](#fail-stop-recovery), and no failure marker exists. Verify the database tmpfs and WAL disappeared with the container. The 60 seconds after the deadline are for confirming removal only. If any check fails, leave traffic withdrawn and follow fail-stop recovery.
+4. **Check external copies.** No provider copy is authorized. If a snapshot, export, log or cache exists, block reads, replication and restore, restrict handling to the incident operator and provider, and request immediate disposal. Record only the affected system, time, provider case reference and confirmed deletion deadline. If removal must wait, keep the demo offline until disposal is verified and the capture path is disabled. Do not report erasure from the browser result alone.
+5. **Start clean.** After verification, run `sudo systemctl start recipe-lab-portfolio-sandbox.service` under staging protection. Check the fresh generation ID and deadline at `/api/auth/demo` and the reviewed catalog. Use synthetic sessions for stale-cookie and stale-write checks. Never retain a visitor's credentials for these checks. Reassess [#254](https://github.com/peterbucci/recipe-lab/issues/254) if the incident requires targeted erasure or a retention exception.
+
 ### Planned rollback
 
-Use the prior release's retained `release-evidence.json`. Pull both prior digest-qualified references, verify their runtime IDs and config-to-manifest bindings as above, and rehearse that exact pair. Then:
+Use the prior release's retained `release-evidence.json`. Pull both prior digest-qualified references and verify their runtime IDs and config-to-manifest bindings as above.
 
 1. Re-add staging Basic Auth to withdraw general public access.
-2. Stop the service and confirm the current generation is fully removed.
+2. Stop the service and confirm the current generation is fully removed. Once port 3100 is free, rehearse the exact prior image pair from its matching source checkout.
 3. Atomically replace `/etc/recipe-lab/sandbox.env` with the prior verified runtime IDs and point `/opt/recipe-lab/current` to the matching prior source commit.
 4. Run `systemd-analyze verify`, start the service, and require `/readyz` through Coolify.
 5. Repeat the hosted smoke and stale-session checks before removing staging protection.
 
-Never roll back one image without the other or pair images with a different supervisor commit.
+Roll back only to a matched release that enforces the current expiry and disposal rules. Rebuild from its reviewed seeds with new credentials and a fresh generation ID. Never restore a sandbox database, session, snapshot, volume or visitor export.
 
 ### Fail-stop recovery
 

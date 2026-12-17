@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuthSessionProvider } from "./auth-session-provider";
 import { DemoSessionDetails } from "./demo-session-details";
@@ -15,7 +15,12 @@ const temporarySession = {
   },
 };
 
+beforeEach(() => {
+  vi.setSystemTime(new Date("2026-09-20T15:00:00Z"));
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -48,7 +53,10 @@ describe("DemoSessionDetails", () => {
     expect(
       await screen.findByText(/please don’t include personal or sensitive information/),
     ).toBeVisible();
-    expect(screen.getByText(/Sun, Sep 20 at 4:00 PM GMT/)).toBeVisible();
+    expect(screen.getByText("Sun, Sep 20 at 4:00:37 PM GMT")).toBeVisible();
+    expect(screen.getByText("Sun, Sep 20 at 5:00:37 PM GMT")).toBeVisible();
+    expect(screen.getByText(/Your visit ends by/)).toHaveTextContent(/4:00:37 PM GMT/);
+    expect(screen.getByText(/at most 24 hours/)).toHaveTextContent(/5:00:37 PM GMT/);
     expect(
       screen.getByRole("link", {
         name: "Contact me@peterbucci.com",

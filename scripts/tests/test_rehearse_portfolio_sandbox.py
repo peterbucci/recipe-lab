@@ -50,6 +50,51 @@ class RehearsalTests(unittest.TestCase):
         self.assertEqual(request.headers["Cookie"], "recipe_lab_session=old-test-cookie")
         self.assertEqual(request.full_url, rehearsal.ORIGIN + "/api/auth/session")
 
+    def test_advertised_deadline_and_member_session_cannot_outlive_generation(self) -> None:
+        expires = self.generation.expires_at
+        late = expires + timedelta(seconds=1)
+        for advertised, issued in ((late, expires), (expires, late)):
+            with self.subTest(advertised=advertised, issued=issued):
+                visitor = rehearsal.Visitor(ssl.create_default_context())
+                responses = [
+                    {
+                        "enabled": True,
+                        "generation_id": str(self.generation.identifier),
+                        "expires_at": advertised.isoformat(),
+                    },
+                    {
+                        "status": "authenticated",
+                        "temporary": True,
+                        "expires_at": issued.isoformat(),
+                    },
+                ]
+                with (
+                    patch.object(visitor, "request", side_effect=responses),
+                    self.assertRaisesRegex(sandbox.SandboxOperationError, "deadline|expiry"),
+                ):
+                    visitor.enter(self.generation)
+
+    def test_replayed_publication_keeps_original_body_action_and_csrf_after_jar_expiry(
+        self,
+    ) -> None:
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 401
+        response.read.return_value = b"{}"
+        opener = MagicMock()
+        opener.open.return_value = response
+        with patch.object(rehearsal, "build_opener", return_value=opener):
+            visitor = rehearsal.Visitor(ssl.create_default_context())
+        publication = rehearsal.Publication("draft", str(uuid4()), {"revision": 3})
+        stale_cookie = "recipe_lab_session=expired-session; recipe_lab_csrf=expired-token"
+        publication.submit(visitor, 401, stale_cookie)
+        request = opener.open.call_args.args[0]
+        self.assertEqual(request.full_url, rehearsal.ORIGIN + "/api/recipe-drafts/draft/publish")
+        self.assertEqual(request.headers["Cookie"], stale_cookie)
+        self.assertEqual(request.headers["X-csrf-token"], "expired-token")
+        self.assertEqual(request.headers["Idempotency-key"], publication.action_id)
+        self.assertEqual(json.loads(request.data), publication.body)
+
     def test_frontend_lifecycle_probe_checks_exact_status_and_body(self) -> None:
         response = MagicMock()
         response.__enter__.return_value = response
@@ -87,20 +132,26 @@ class RehearsalTests(unittest.TestCase):
 
     def test_database_attestation_is_read_only_and_checks_exact_owner_first(self) -> None:
         with (
-            patch.object(sandbox, "_owned_container", return_value=True) as owned,
+            patch.object(sandbox, "_owned_container_identifier", return_value="db-id") as owned,
             patch.object(sandbox, "docker", return_value='BEGIN\n{"users":2}\nROLLBACK') as docker,
         ):
             result = rehearsal._database_counts(self.generation)
         owned.assert_called_once_with(f"{self.generation.prefix}-db", self.generation)
         self.assertEqual(result, {"users": 2})
         command = docker.call_args.args[0]
+        self.assertEqual(command[:3], ["exec", "db-id", "psql"])
         self.assertIn(self.generation.database_name, command)
         self.assertTrue(command[-1].startswith("BEGIN READ ONLY;"))
         self.assertTrue(command[-1].endswith("ROLLBACK;"))
+        for table in rehearsal.TABLES:
+            self.assertIn(f"SELECT count(*) FROM {table}", command[-1])
+        self.assertIn("f.digest", command[-1])
+        self.assertIn("e.relation_kind", command[-1])
+        self.assertIn("p.state", command[-1])
 
     def test_database_attestation_refuses_unowned_container(self) -> None:
         with (
-            patch.object(sandbox, "_owned_container", return_value=False),
+            patch.object(sandbox, "_owned_container_identifier", return_value=None),
             patch.object(sandbox, "docker") as docker,
         ):
             with self.assertRaises(sandbox.SandboxOperationError):
@@ -258,50 +309,64 @@ class RehearsalTests(unittest.TestCase):
         self.assertIn("outside its intended networks", str(error.exception))
 
     @contextmanager
-    def _main_patches(self, *, pilot_table=None):
+    def _main_patches(self, *, pilot_table=None, missing=None, dirty=None, stale_write=False):
         baseline = dict.fromkeys(rehearsal.TABLES, 0)
         baseline.update({"recipe_versions": 34, "users": 2, "seed_fingerprint": "synthetic"})
         populated = dict(baseline)
+        for table in rehearsal.TABLES:
+            if table not in rehearsal.PILOT_TABLES:
+                populated[table] += 4
+        populated["preference_events"] = baseline["preference_events"] + 5
         if pilot_table:
             populated[pilot_table] += 1
-        for table in (
-            "recipe_saves",
-            "recipe_ratings",
-            "user_follows",
-            "recipe_reports",
-            "ingredient_catalog_requests",
-        ):
-            populated[table] += 1
-        visitor = MagicMock()
-        visitor.cookies = [SimpleNamespace(name="recipe_lab_session", value="synthetic-credential")]
-        visitor.request.return_value = {"status": "anonymous"}
-        identifiers = {name: "synthetic" for name in ("draft", "recipe", "handle", "request")}
+        if missing:
+            populated[missing] = baseline[missing]
+        replacement = dict(baseline)
+        if dirty:
+            replacement[dirty] = "changed"
+        after_retries = dict(replacement)
+        if stale_write:
+            after_retries["recipe_version_publications"] += 1
+        visits = tuple(
+            rehearsal.Visit(
+                user_id=f"user-{n}",
+                handle=f"handle-{n}",
+                entry_key=f"synthetic-key-{n}",
+                cookie_header=f"recipe_lab_session=synthetic-credential-{n}; recipe_lab_csrf=fake",
+                version_id=f"version-{n}",
+                published=rehearsal.Publication(f"published-{n}", str(uuid4()), {"revision": 3}),
+                pending=rehearsal.Publication(f"pending-{n}", str(uuid4()), {"revision": 2}),
+                ingredient_request_id=f"request-{n}",
+            )
+            for n in (1, 2)
+        )
         with ExitStack() as stack:
             stack.enter_context(patch.object(rehearsal, "_https_proxy", return_value=MagicMock()))
             stack.enter_context(patch.object(rehearsal, "_verify_storage"))
             stack.enter_context(patch.object(rehearsal, "_verify_binding"))
             stack.enter_context(patch.object(rehearsal, "_removed"))
-            stack.enter_context(patch.object(rehearsal, "Visitor"))
+            visitor = stack.enter_context(patch.object(rehearsal, "Visitor")).return_value
+            visitor.request.return_value = {
+                "status": "anonymous",
+                "error": {"code": "demo_generation_changed"},
+            }
+            visitor.enter.return_value = {"user": {"id": "fresh"}}
             stack.enter_context(
                 patch.object(
-                    rehearsal, "_database_counts", side_effect=[baseline, populated, baseline]
+                    rehearsal,
+                    "_database_counts",
+                    side_effect=[baseline, populated, replacement, after_retries],
                 )
             )
-            stack.enter_context(
-                patch.object(rehearsal, "_populate", return_value=(visitor, identifiers))
-            )
-            stack.enter_context(
-                patch.object(
-                    rehearsal, "_deadline", side_effect=lambda *_args: visitor.cookies.clear()
-                )
-            )
+            stack.enter_context(patch.object(rehearsal, "_populate", return_value=visits))
+            stack.enter_context(patch.object(rehearsal, "_deadline"))
             start = stack.enter_context(patch.object(sandbox, "start_generation"))
             destroy = stack.enter_context(patch.object(sandbox, "destroy_generation"))
             stdout = stack.enter_context(patch("sys.stdout", new_callable=io.StringIO))
             stderr = stack.enter_context(patch("sys.stderr", new_callable=io.StringIO))
             yield start, destroy, visitor, stdout, stderr
 
-    def test_main_runs_two_generations_replays_stale_cookie_and_cleans_both(self) -> None:
+    def test_main_replays_both_visitors_and_cleans_both_generations(self) -> None:
         with self._main_patches() as (start, destroy, visitor, stdout, stderr):
             result = rehearsal.main(self.arguments)
         self.assertEqual(result, 0)
@@ -309,11 +374,63 @@ class RehearsalTests(unittest.TestCase):
         first, second = [call.args[0] for call in start.call_args_list]
         self.assertNotEqual(first.identifier, second.identifier)
         self.assertEqual([call.args[0] for call in destroy.call_args_list], [first, second, first])
-        visitor.request.assert_any_call(
-            "/api/auth/session", cookie_header="recipe_lab_session=synthetic-credential"
-        )
-        self.assertNotIn("synthetic-credential", stdout.getvalue() + stderr.getvalue())
+        visitor.enter.assert_called_once_with(second)
+        for n in (1, 2):
+            cookie = f"recipe_lab_session=synthetic-credential-{n}; recipe_lab_csrf=fake"
+            visitor.request.assert_any_call("/api/auth/session", cookie_header=cookie)
+            visitor.request.assert_any_call(
+                "/api/auth/demo",
+                method="POST",
+                body={"entry_key": f"synthetic-key-{n}", "generation_id": str(first.identifier)},
+                expected=409,
+            )
+            visitor.request.assert_any_call(f"/api/recipes/version-{n}", expected=404)
+            visitor.request.assert_any_call(f"/api/recipe-drafts/pending-{n}", expected=404)
+            visitor.request.assert_any_call(f"/api/ingredient-requests/request-{n}", expected=404)
+            for kind in ("published", "pending"):
+                calls = [
+                    item.kwargs
+                    for item in visitor.request.call_args_list
+                    if item.args == (f"/api/recipe-drafts/{kind}-{n}/publish",)
+                ]
+                self.assertEqual([call["expected"] for call in calls], [401, 404])
+                self.assertEqual([call["cookie_header"] for call in calls], [cookie, None])
+                self.assertEqual(calls[0]["action_id"], calls[1]["action_id"])
+                self.assertEqual(calls[0]["body"], calls[1]["body"])
+        for secret in ("synthetic-credential", "synthetic-key", "pending-"):
+            self.assertNotIn(secret, stdout.getvalue() + stderr.getvalue())
         self.assertIn("PASS", stdout.getvalue())
+
+    def test_missing_visitor_or_derived_evidence_does_not_prove_removal(self) -> None:
+        for table in (
+            "sandbox_visitor_entries",
+            "recipe_drafts",
+            "recipe_reports",
+            "preference_events",
+            "ingredient_catalog_audit_events",
+            "recipe_editions",
+            "recipe_version_publications",
+            "recipe_structural_fingerprints",
+            "recipe_duplicate_preflights",
+            "recipe_duplicate_candidates",
+            "recipe_duplicate_decisions",
+        ):
+            with self.subTest(table=table), self._main_patches(missing=table) as mocks:
+                self.assertEqual(rehearsal.main(self.arguments), 1)
+                mocks[0].assert_called_once()
+                mocks[1].assert_called_once()
+
+    def test_changed_seed_or_stale_write_stops_before_fresh_entry(self) -> None:
+        for options in (
+            {"dirty": "seed_fingerprint"},
+            {"dirty": "recipe_reports"},
+            {"stale_write": True},
+        ):
+            with self.subTest(options=options), self._main_patches(**options) as mocks:
+                self.assertEqual(rehearsal.main(self.arguments), 1)
+                self.assertEqual(mocks[0].call_count, 2)
+                mocks[2].enter.assert_not_called()
+                self.assertIn("FAIL", mocks[4].getvalue())
 
     def test_pilot_data_in_sandbox_fails_rehearsal(self) -> None:
         for table in rehearsal.PILOT_TABLES:

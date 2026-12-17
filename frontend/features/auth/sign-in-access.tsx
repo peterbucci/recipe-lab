@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { AuthApiError, fetchDemoAvailability, safeReturnTo, signInHref, type DemoAvailability } from "./auth-api";
 import { useAuthSession } from "./auth-session-provider";
+import { watchDemoDeadline } from "./demo-deadline";
 import { DemoSandboxInformation } from "./demo-sandbox-information";
 import { GuardedLink, useNavigationBlocker } from "../../shared/navigation/navigation-blocker-provider";
 import { LoadingButton } from "../../shared/ui/loading-ui";
@@ -13,6 +14,8 @@ interface SignInAccessProps {
   artwork: ReactNode;
   returnTo: string;
 }
+
+const DEMO_ENDED = "This demo ended. Check sign-in options again before starting a new demo. Previous work cannot be restored.";
 
 export function SignInAccess({ artwork, returnTo }: SignInAccessProps) {
   const router = useRouter();
@@ -35,13 +38,24 @@ export function SignInAccess({ artwork, returnTo }: SignInAccessProps) {
     const controller = new AbortController();
     void fetchDemoAvailability(controller.signal).then((value) => {
       if (!controller.signal.aborted) setAvailability(value);
-    }).catch(() => {
-      if (!controller.signal.aborted) setError("We couldn’t check sign-in availability. Please retry.");
+    }).catch((reason) => {
+      if (!controller.signal.aborted) setError(reason instanceof AuthApiError && reason.code === "sandbox_unavailable"
+        ? reason.message : "We couldn’t check sign-in availability. Please retry.");
     });
     return () => controller.abort();
   }, [attempt]);
 
   useEffect(() => () => entryController.current?.abort(), []);
+
+  useEffect(() => {
+    if (!availability?.expires_at || authenticated) return;
+    return watchDemoDeadline(availability.expires_at, () => {
+      entryController.current?.abort();
+      setPending(false);
+      setAvailability(null);
+      setError(DEMO_ENDED);
+    });
+  }, [availability, authenticated]);
 
   useEffect(() => {
     if (error) {
@@ -68,7 +82,11 @@ export function SignInAccess({ artwork, returnTo }: SignInAccessProps) {
       if (reason instanceof AuthApiError &&
           (reason.code === "demo_generation_changed" || reason.code === "demo_entry_expired")) {
         setAvailability(null);
-        setError("This demo ended. Check sign-in options again before starting a new demo. Previous work cannot be restored.");
+        setError(DEMO_ENDED);
+      } else if (reason instanceof AuthApiError &&
+          (reason.code === "sandbox_unavailable" || reason.code === "demo_unavailable")) {
+        setAvailability(null);
+        setError(reason.message);
       } else {
         setError(reason instanceof AuthApiError
           ? reason.message : "We couldn’t confirm demo entry. Retry to check before starting another session.");

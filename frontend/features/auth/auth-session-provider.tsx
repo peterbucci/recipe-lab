@@ -13,8 +13,9 @@ import {
   useState,
 } from "react";
 
-import { AUTH_SESSION_EXPIRED_EVENT, bindBrowserSession } from "../../shared/api/browser-session";
-import { type AuthSession, fetchAuthSession, startDemoSession } from "./auth-api";
+import { AUTH_SESSION_EXPIRED_EVENT, bindBrowserSession, notifySessionExpired } from "../../shared/api/browser-session";
+import { AuthApiError, type AuthSession, fetchAuthSession, startDemoSession } from "./auth-api";
+import { watchDemoDeadline } from "./demo-deadline";
 import { isAbortError } from "../../shared/api/abort-error";
 import { LoadingButton } from "../../shared/ui/loading-ui";
 
@@ -65,9 +66,14 @@ export function AuthSessionProvider({
   );
   const interruptedUserIdRef = useRef<string | null>(null);
 
-  const visitorId = state.phase === "ready" && state.session.status === "authenticated"
-    && state.session.temporary ? state.session.user.id : null;
-  useLayoutEffect(() => visitorId ? bindBrowserSession() : undefined, [visitorId]);
+  const visitor = state.phase === "ready" && state.session.status === "authenticated"
+    && state.session.temporary ? state.session : null;
+  const visitorId = visitor?.user.id;
+  const expiresAt = visitor?.expires_at;
+  useLayoutEffect(
+    () => visitorId ? bindBrowserSession(expiresAt) : undefined,
+    [visitorId, expiresAt],
+  );
 
   const applySession = useCallback((session: AuthSession) => {
     activeAuthenticatedUserIdRef.current =
@@ -107,7 +113,7 @@ export function AuthSessionProvider({
     return true;
   }, [abortPendingRequests, applySession]);
 
-  const startSessionRequest = useCallback(() => {
+  const startSessionRequest = useCallback((expectedVisitorId?: string) => {
     const request = beginSessionRequest();
     const result = (async () => {
       try {
@@ -115,12 +121,17 @@ export function AuthSessionProvider({
         if (!isCurrentRequest(request.controller, request.version)) {
           return null;
         }
+        if (expectedVisitorId && (session.status !== "authenticated" ||
+            !session.temporary || session.user.id !== expectedVisitorId)) {
+          notifySessionExpired();
+          return null;
+        }
         applySession(session);
         return session;
       } catch (reason: unknown) {
         if (
           isCurrentRequest(request.controller, request.version) &&
-          !isAbortError(reason)
+          !isAbortError(reason) && !expectedVisitorId
         ) {
           setState({ phase: "error" });
         }
@@ -133,9 +144,11 @@ export function AuthSessionProvider({
   }, [applySession, beginSessionRequest, isCurrentRequest]);
 
   const refreshSession = useCallback(() => {
-    setState({ phase: "loading" });
-    return startSessionRequest().result;
-  }, [startSessionRequest]);
+    // Keep the old tab bound to its visitor while checking the session.
+    if (visitorId && sessionExpired) return Promise.resolve(null);
+    if (!visitorId) setState({ phase: "loading" });
+    return startSessionRequest(visitorId).result;
+  }, [startSessionRequest, visitorId, sessionExpired]);
 
   const enterDemo = useCallback(async (generation: string, signal: AbortSignal) => {
     const request = beginSessionRequest();
@@ -143,6 +156,11 @@ export function AuthSessionProvider({
     try {
       const session = await startDemoSession(generation, combined);
       if (combined.aborted || !isCurrentRequest(request.controller, request.version)) return null;
+      // A suspended tab may process the entry response before its expiry timer.
+      if (session.status !== "anonymous" && session.temporary && session.expires_at &&
+          Date.parse(session.expires_at) <= Date.now()) {
+        throw new AuthApiError("This demo visit has ended.", 409, "demo_entry_expired");
+      }
       applySession(session);
       return session;
     } finally {
@@ -204,12 +222,21 @@ export function AuthSessionProvider({
       // with unsaved values. The interruption flag pauses recovery-sensitive
       // actions while the API continues enforcing the real session boundary.
       interruptedUserIdRef.current ??= activeAuthenticatedUserIdRef.current;
+      if (visitorId) {
+        activeAuthenticatedUserIdRef.current = null;
+        abortPendingRequests();
+      }
       setSessionExpired(true);
     }
 
     window.addEventListener(AUTH_SESSION_EXPIRED_EVENT, handleSessionExpired);
     return () => window.removeEventListener(AUTH_SESSION_EXPIRED_EVENT, handleSessionExpired);
-  }, []);
+  }, [abortPendingRequests, visitorId]);
+
+  useEffect(
+    () => expiresAt && !sessionExpired ? watchDemoDeadline(expiresAt, notifySessionExpired) : undefined,
+    [expiresAt, sessionExpired],
+  );
 
   const value = useMemo(
     () => ({ state, sessionExpired, recoverSession, refreshSession, replaceSession, enterDemo }),
@@ -335,7 +362,7 @@ export function SessionRecoveryNotice() {
   const returnTo = pathname || "/recipes";
   const signInHref = temporary ? "/sign-in" : `/sign-in?${new URLSearchParams({ return_to: returnTo }).toString()}`;
   const message = temporary
-    ? "Temporary identities cannot be recovered after sign-out or expiry. Starting fresh will not transfer this draft or restore old work. You can keep this tab open to read your unsaved changes."
+    ? "You can still read unsaved changes in this tab. Starting fresh will not transfer this draft or restore old work. If the demo is resetting, try again in a moment."
     : sessionRecoveryMessage(feedback, sameTabSignIn);
 
   if (dismissed) {

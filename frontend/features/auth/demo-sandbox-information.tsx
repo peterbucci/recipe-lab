@@ -1,6 +1,7 @@
 interface DemoSandboxInformationProps {
   contactUrl: string;
   expiresAt: string;
+  sessionEndsAt?: string | null;
   variant: "entry" | "details";
 }
 
@@ -15,6 +16,7 @@ const UTC_TIME_FORMATTER = new Intl.DateTimeFormat("en-US", {
   hour: "numeric",
   hour12: true,
   minute: "2-digit",
+  second: "2-digit",
   timeZone: "UTC",
 });
 
@@ -26,12 +28,19 @@ export function formatDemoExpiry(expiresAt: string) {
 export function DemoSandboxInformation({
   contactUrl,
   expiresAt,
+  sessionEndsAt,
   variant,
 }: DemoSandboxInformationProps) {
   const contactEmail = contactUrl.startsWith("mailto:")
     ? contactUrl.slice(7)
     : null;
-  const formattedExpiry = formatDemoExpiry(expiresAt);
+  const reset = (
+    <p>
+      Everyone shares a reset time. Each demo lasts at most 24 hours and may
+      reset early. By <time dateTime={expiresAt}>{formatDemoExpiry(expiresAt)}</time>,
+      the reset removes demo accounts, drafts, published recipes and activity.
+    </p>
+  );
 
   if (variant === "entry") {
     return (
@@ -46,10 +55,10 @@ export function DemoSandboxInformation({
           sensitive information. Demo activity isn’t used for advertising,
           profiling, or ML training.
         </p>
+        {reset}
         <p>
-          Your demo account and anything you create are temporary and will be
-          deleted by <time dateTime={expiresAt}>{formattedExpiry}</time>.
-          Signing out ends access immediately. Starting again gives you a
+          Signing out ends access immediately. Public recipes may remain visible
+          until the reset. Starting again gives you a
           new account with none of your previous work.
         </p>
         <p>
@@ -76,10 +85,13 @@ export function DemoSandboxInformation({
         so please don’t include personal or sensitive information. Demo
         activity isn’t used for advertising, profiling, or ML training.
       </p>
+      {reset}
       <p>
-        Your account and anything you create will be deleted by{" "}
-        <time dateTime={expiresAt}>{formattedExpiry}</time>. The demo may reset
-        earlier. If you sign out, you won’t be able to return to this account.
+        {sessionEndsAt && Date.parse(sessionEndsAt) < Date.parse(expiresAt) ? (
+          <>Your visit ends by <time dateTime={sessionEndsAt}>{formatDemoExpiry(sessionEndsAt)}</time>.{" "}</>
+        ) : null}
+        Signing out ends access immediately. You can’t return to this account.
+        Public recipes may remain visible until the reset.
       </p>
       <p>
         Questions about your demo data?{" "}

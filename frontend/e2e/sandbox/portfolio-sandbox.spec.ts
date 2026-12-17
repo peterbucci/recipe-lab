@@ -37,6 +37,29 @@ async function publish(page: Page, draft: Draft) {
   }, 201);
 }
 
+test("an idle demo tab offers keyboard recovery when the visit ends", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/sign-in");
+  await expect(page.getByText(/Everyone shares a reset time/)).toBeVisible();
+  await page.getByRole("button", { name: "Start the demo", exact: true }).click();
+  await expect(page).toHaveURL("/recipes");
+  const notice = page.getByRole("complementary", { name: "Demo account notice" });
+  await expect(notice).toBeVisible();
+  const session = await read<Member>(page, "/api/auth/session");
+  await expect(notice.locator("time")).toHaveAttribute("datetime", session.expires_at);
+  const remaining = Date.parse(session.expires_at) - await page.evaluate(() => Date.now());
+  expect(remaining).toBeGreaterThan(0);
+  await page.clock.fastForward(remaining + 1000);
+  const alert = page.getByRole("alert", { name: "Your demo visit has ended." });
+  await expect(alert).toBeFocused();
+  const restart = alert.getByRole("link", { name: "Open demo in a new tab" });
+  await expect(restart).toHaveAttribute("href", "/sign-in");
+  await expect(restart).toHaveAttribute("target", "_blank");
+  await alert.getByRole("button", { name: "Stay on this page" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Show demo options" })).toBeVisible();
+  await expect(page).toHaveURL("/recipes");
+});
+
 test("independent visitors use real product permissions and immutable publication", async ({ browser, page }) => {
   test.setTimeout(120_000);
   const otherContext = await browser.newContext({ baseURL: origin });

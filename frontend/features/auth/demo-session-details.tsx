@@ -11,7 +11,7 @@ import { DemoSandboxInformation } from "./demo-sandbox-information";
 import { GuardedLink } from "../../shared/navigation/navigation-blocker-provider";
 
 export function DemoSessionDetails() {
-  const { state } = useAuthSession();
+  const { state, sessionExpired } = useAuthSession();
   const [availability, setAvailability] = useState<DemoAvailability | null>(
     null,
   );
@@ -24,7 +24,7 @@ export function DemoSessionDetails() {
   const temporary = session?.temporary === true;
 
   useEffect(() => {
-    if (!temporary) return;
+    if (!temporary || sessionExpired) return;
     const controller = new AbortController();
     void fetchDemoAvailability(controller.signal)
       .then((value) => {
@@ -36,7 +36,7 @@ export function DemoSessionDetails() {
         }
       });
     return () => controller.abort();
-  }, [attempt, temporary]);
+  }, [attempt, temporary, sessionExpired, session?.user.id]);
 
   return (
     <section
@@ -57,10 +57,13 @@ export function DemoSessionDetails() {
             Your current account is not a demo account. These details apply
             only when Recipe Lab is running as a portfolio sandbox.
           </p>
+        ) : sessionExpired ? (
+          <p role="status">This visit has ended. A new demo starts with a different account.</p>
         ) : availability?.enabled ? (
           <DemoSandboxInformation
             contactUrl={availability.contact_url!}
-            expiresAt={session?.expires_at ?? availability.expires_at!}
+            expiresAt={availability.expires_at!}
+            sessionEndsAt={session?.expires_at}
             variant="details"
           />
         ) : error ? (

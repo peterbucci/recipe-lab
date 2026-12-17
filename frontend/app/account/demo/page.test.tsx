@@ -6,6 +6,7 @@ import { MemberRouteGate } from "../../../features/auth/member-route-gate";
 import DemoSessionDetailsPage from "./page";
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -19,6 +20,7 @@ describe("DemoSessionDetailsPage", () => {
   });
 
   it("uses the sign-in split card with the page purpose on the illustrated panel", () => {
+    vi.setSystemTime(new Date("2026-09-20T15:00:00Z"));
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
