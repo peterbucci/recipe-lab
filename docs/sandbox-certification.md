@@ -1,6 +1,12 @@
 # Portfolio sandbox certification
 
-**17 December 2026 · Public access pending.** This record covers [RCP-59C](https://github.com/peterbucci/recipe-lab/issues/279). Keep the public route closed until both the release checks and the protected host review pass.
+**17 December 2026 · New release pending.** This record covers [RCP-59C](https://github.com/peterbucci/recipe-lab/issues/279). Keep the candidate behind protected access until both the release checks and the host review pass.
+
+## Existing public demo
+
+The [September EC2 rehearsal](https://github.com/peterbucci/recipe-lab/pull/311) verified how Docker resolves both application images on the host. The latest [image publication](https://github.com/peterbucci/recipe-lab/actions/runs/35997012592) as of this review was a manual run on 24 September for `d374382`.
+
+On 17 December the public catalog was reachable. The sign-in page still showed the earlier account expiry message and `/recommenders` showed a missing-page message. These observations cannot identify the exact release running on EC2. [Check the running images and supervisor revision](portfolio-sandbox-deployment.md#what-a-merge-does) before planning an update.
 
 ## Scope decision
 
@@ -32,7 +38,7 @@ Deployment requires separate registry manifest digests.
 
 ## Hosted checks and handoff
 
-**Unverified.** The runner cannot prove the live host, proxy, CDN or provider settings. Follow the [protected host checklist](portfolio-sandbox-deployment.md#8-complete-hosted-certification) to record actual storage, backup, logging, capacity, HTTPS, abuse limits, alert delivery and restart behavior. Include keyboard and screen-reader recovery, the public contact and the report path. A missing result keeps access closed.
+**Unverified.** The runner cannot prove the live host, proxy, CDN or provider settings. Follow the [protected host checklist](portfolio-sandbox-deployment.md#8-complete-hosted-certification) to record actual storage, backup, logging, capacity, HTTPS, abuse limits, alert delivery and restart behavior. Include keyboard and screen-reader recovery, the public contact and the report path. A missing result blocks rollout of the candidate.
 
 For unexpected personal or abusive material, [withdraw traffic and verify early disposal](portfolio-sandbox-deployment.md#early-reset-and-disposal). If an external copy exists, restrict access and restore, request removal, and keep the demo offline until disposal is verified.
 

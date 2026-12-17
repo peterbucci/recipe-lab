@@ -128,6 +128,12 @@ class RehearsalTests(unittest.TestCase):
                 ):
                     visitor.request("/api/auth/demo", method="POST", expected=(200, 429))
 
+            response.status = 200
+            response.headers = {"Retry-After": "5"}
+            response.read.return_value = b'{"error":{"code":"rate_limit_exceeded"}}'
+            with self.assertRaisesRegex(sandbox.SandboxOperationError, "HTTP 200"):
+                visitor.request("/api/auth/demo", method="POST", expected=(200, 429))
+
     def test_throttle_uses_lost_response_retries_and_checks_the_real_counter(self) -> None:
         visit = SimpleNamespace(user_id="old", entry_key="key", cookie_header="session=original")
         with (

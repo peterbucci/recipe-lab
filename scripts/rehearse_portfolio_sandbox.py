@@ -287,6 +287,8 @@ class Visitor:
             )
             data = response.read()
             result = json.loads(data) if data else {}
+            if response.status == 200 and isinstance(result, dict):
+                require("error" not in result, "An API error was returned with HTTP 200.")
             if response.status == 429:
                 wait = response.headers.get("Retry-After", "")
                 require(

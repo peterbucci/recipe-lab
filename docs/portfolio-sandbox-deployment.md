@@ -4,6 +4,25 @@ This runbook deploys Recipe Lab as a disposable demonstration on the existing EC
 
 This is not the persistent-production profile. It has no database volume, database backup, OIDC login, or restore path. Never deploy `compose.yaml` for this purpose.
 
+## What a merge does
+
+Merging to `main` runs CI on GitHub. Changes to the application or release tooling also trigger a release rehearsal on a disposable runner. Updating the public demo takes two separate steps. An operator starts [Publish portfolio sandbox images](../.github/workflows/publish-portfolio-sandbox.yml) for a reviewed commit, then installs the matching supervisor and pins the verified runtime IDs for both published images on EC2.
+
+Coolify's Traefik proxy routes requests to the service. The daily reset recreates the sandbox with the installed release. It does not fetch the latest code from `main`.
+
+To identify an existing installation without interrupting visitors, check the selected checkout and the running image IDs on EC2. Limit inspection to the fields below so credentials stay out of the output.
+
+```bash
+sudo systemctl is-active recipe-lab-portfolio-sandbox.service
+sudo git -C /opt/recipe-lab/current rev-parse --verify 'HEAD^{commit}'
+sudo docker ps -q --filter label=org.recipe-lab.portfolio-generation |
+  while read -r container; do
+    sudo docker inspect --type container --format '{{.Name}} {{.Image}}' "$container"
+  done
+```
+
+Compare the frontend and backend IDs with the runtime IDs verified in step 3 for that commit. An inactive service, a missing role or a mismatch leaves the running release unverified. Keep only the release identifiers and the result in the record.
+
 ## Fixed boundaries
 
 - Deploy only a reviewed commit on the repository's default branch.
