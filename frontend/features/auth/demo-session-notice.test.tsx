@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { AuthSessionProvider } from "./auth-session-provider";
+import { DemoRecommendersLink } from "./demo-recommenders-link";
 import { DemoSessionNotice } from "./demo-session-notice";
 
 describe("DemoSessionNotice", () => {
@@ -20,9 +21,12 @@ describe("DemoSessionNotice", () => {
         }}
       >
         <DemoSessionNotice />
+        <DemoRecommendersLink className="site-footer__link" />
       </AuthSessionProvider>,
     );
 
+    expect(screen.getByRole("link", { name: "Explore Recommenders" }))
+      .toHaveAttribute("href", "/recommenders");
     expect(
       screen.getByRole("link", { name: "View details" }),
     ).toHaveAttribute("href", "/account/demo");
@@ -39,8 +43,10 @@ describe("DemoSessionNotice", () => {
     render(
       <AuthSessionProvider initialSession={{ status: "anonymous" }}>
         <DemoSessionNotice />
+        <DemoRecommendersLink className="site-footer__link" />
       </AuthSessionProvider>,
     );
+    expect(screen.queryByRole("link", { name: "Explore Recommenders" })).toBeNull();
 
     expect(screen.queryByLabelText("Demo account notice")).toBeNull();
   });

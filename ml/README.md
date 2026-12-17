@@ -5,8 +5,9 @@ workspace**. It compares transparent ranking strategies, checks whether a
 snapshot can support collaborative experiments, and evaluates the substitution
 and duplicate-scoring baselines.
 
-Open the [recommendation timeline](../docs/recommenders.html) to follow
-three fictional cooks through a 48-recipe catalog. On GitHub, choose
+Choose **Explore Recommenders** in the catalog (`/recommenders`) to follow
+three fictional cooks through a 48-recipe catalog. For the
+[offline timeline](../docs/recommenders.html) on GitHub, choose
 **Download raw file** and open the HTML file locally. Press **Play** or
 step through each save and rating. Select a dish to compare all four
 ranks. **Results** counts saves that appeared in each list's top four
@@ -67,7 +68,7 @@ and reports go under ignored `snapshots/` and `reports/` directories.
 From `ml/`, regenerate the standalone page with the locked environment.
 
 ```powershell
-python -m recipe_lab_evaluation compare --output ../docs/recommenders.html
+python -m recipe_lab_evaluation compare --output ../docs/recommenders.html --output ../frontend/app/recommenders/walkthrough.html
 python -m pytest tests/test_comparison_fixture.py tests/test_comparison.py tests/test_comparison_page.py
 ```
 

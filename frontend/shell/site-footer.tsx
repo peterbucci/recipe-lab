@@ -1,4 +1,5 @@
 import { FlaskConical } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { GuardedLink } from "../shared/navigation/navigation-blocker-provider";
 
@@ -16,7 +17,7 @@ function FutureDestination({ children }: { children: string }) {
   );
 }
 
-export function SiteFooter() {
+export function SiteFooter({ demoLink }: { demoLink?: ReactNode }) {
   return (
     <footer className="site-footer">
       <div className="site-footer__identity">
@@ -43,6 +44,7 @@ export function SiteFooter() {
           <GuardedLink className="site-footer__link" href="/recipes">
             Recipes
           </GuardedLink>
+          {demoLink}
           <FutureDestination>How it works</FutureDestination>
           <FutureDestination>Categories</FutureDestination>
         </section>

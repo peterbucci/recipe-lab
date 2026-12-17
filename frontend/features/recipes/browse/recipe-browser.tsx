@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { PaginationOutOfRange } from "../../../shared/ui/pagination-out-of-range";
 import { WorkspacePagination } from "../../../shared/ui/workspace-pagination";
@@ -21,6 +22,7 @@ interface RecipeBrowserProps {
   category?: RecipeCategory;
   categorySlug?: string;
   data: RecipePage;
+  demoLink?: ReactNode;
   query: string;
   recipeType?: RecipeBrowseType;
   sort?: "newest" | "title";
@@ -120,6 +122,7 @@ export function RecipeBrowser({
   category,
   categorySlug,
   data,
+  demoLink,
   query,
   recipeType,
   sort,
@@ -189,7 +192,7 @@ export function RecipeBrowser({
               {resultCountLabel(data.total, recipeType)}
             </p>
           </div>
-          {query && data.total > 0 ? (
+          {!query ? demoLink : data.total > 0 ? (
             <Link
               className="catalog-results__clear-search"
               href={recipeBrowseHref(1, "", filters)}

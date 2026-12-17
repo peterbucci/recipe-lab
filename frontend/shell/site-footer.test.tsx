@@ -5,7 +5,9 @@ import { SiteFooter } from "./site-footer";
 
 describe("SiteFooter", () => {
   it("identifies Recipe Lab and links only to reviewed existing destinations", () => {
-    const { container } = render(<SiteFooter />);
+    const { container } = render(
+      <SiteFooter demoLink={<a href="/recommenders">Explore Recommenders</a>} />,
+    );
 
     const footer = screen.getByRole("contentinfo");
     expect(
@@ -31,7 +33,10 @@ describe("SiteFooter", () => {
     expect(
       within(navigation).getByRole("link", { name: "Community rules" }),
     ).toHaveAttribute("href", "/community-rules");
-    expect(within(navigation).getAllByRole("link")).toHaveLength(2);
+    expect(
+      within(navigation).getByRole("link", { name: "Explore Recommenders" }),
+    ).toHaveAttribute("href", "/recommenders");
+    expect(within(navigation).getAllByRole("link")).toHaveLength(3);
   });
 
   it("presents future destinations as visibly inactive text, not broken links", () => {

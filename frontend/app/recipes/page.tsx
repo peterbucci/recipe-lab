@@ -1,6 +1,8 @@
+import { ChartNoAxesCombined } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { DemoRecommendersLink } from "../../features/auth/demo-recommenders-link";
 import {
   fetchRecipeCategories,
   fetchRecipePage,
@@ -94,6 +96,12 @@ export default async function RecipeBrowsePage({ searchParams }: RecipeBrowsePag
         category={category}
         categorySlug={categorySlug || undefined}
         data={recipeResult.value}
+        demoLink={
+          <DemoRecommendersLink
+            className="catalog-results__walkthrough"
+            icon={<ChartNoAxesCombined size={17} aria-hidden="true" />}
+          />
+        }
         query={query}
         recipeType={recipeType}
         sort={sort}

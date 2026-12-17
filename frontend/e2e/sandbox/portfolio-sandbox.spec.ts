@@ -52,6 +52,9 @@ test("independent visitors use real product permissions and immutable publicatio
       await expect(visitor).toHaveURL(/\/recipes\/drafts\/[0-9a-f-]{36}$/);
       const demoNotice = visitor.getByRole("complementary", { name: "Demo account notice" });
       await expect(demoNotice).toBeVisible();
+      await expect(visitor.getByRole("contentinfo").getByRole("link", {
+        name: "Explore Recommenders",
+      })).toHaveAttribute("href", "/recommenders");
       await expect(demoNotice.getByRole("link", { name: "View details" }))
         .toHaveAttribute("href", "/account/demo");
       const noticeAlignment = await demoNotice.evaluate((notice) => {

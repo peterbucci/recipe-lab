@@ -162,7 +162,7 @@ class SuccessfulPackageTests(SourcePackageTestCase):
         self.assertEqual(scanner["result"], "passed")
         self.assertRegex(scanner["sha256"], r"^[0-9a-f]{64}$")
         policy_report = cast(dict[str, Any], report["policy"])
-        self.assertEqual(policy_report["version"], 9)
+        self.assertEqual(policy_report["version"], 10)
         self.assertRegex(policy_report["sha256"], r"^[0-9a-f]{64}$")
         archive_report = cast(dict[str, Any], report["archive"])
         self.assertEqual(archive_report["sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
@@ -195,8 +195,10 @@ class SuccessfulPackageTests(SourcePackageTestCase):
         self.assertNotIn(ignored_secret, output.read_bytes().decode("latin1"))
 
     def test_packages_the_recommender_comparison_as_scanned_text(self) -> None:
+        walkthrough = "<!doctype html><title>Recipe Lab</title>\n"
         assets = {
-            "docs/recommenders.html": "<!doctype html><title>Recipe Lab</title>\n",
+            "docs/recommenders.html": walkthrough,
+            "frontend/app/recommenders/walkthrough.html": walkthrough,
             "ml/src/recipe_lab_evaluation/comparison_assets/template.html": "<main></main>\n",
             "ml/src/recipe_lab_evaluation/comparison_assets/dishes.svg": "<svg></svg>\n",
         }
@@ -417,6 +419,14 @@ class RejectedTreeTests(SourcePackageTestCase):
         secret = "".join(("xT7v", "R9pQ", "2nM4", "cL6s", "K8dF"))
         self._commit_and_reject(
             "docs/recommenders.html", f'CLIENT_SECRET="{secret}"\n', "generic-credential"
+        )
+
+    def test_public_walkthrough_still_requires_a_clean_text_scan(self) -> None:
+        secret = "".join(("xT7v", "R9pQ", "2nM4", "cL6s", "K8dF"))
+        self._commit_and_reject(
+            "frontend/app/recommenders/walkthrough.html",
+            f'CLIENT_SECRET="{secret}"\n',
+            "generic-credential",
         )
 
     def test_comparison_svg_still_requires_utf8(self) -> None:
@@ -842,6 +852,9 @@ class LimitAndPathTests(SourcePackageTestCase):
             "docs/recommenders.HTML",
             "docs/dishes.svg",
             "frontend/recommenders.html",
+            "frontend/app/recommenders/other.html",
+            "frontend/app/recommenders/walkthrough.HTML",
+            "frontend/app/recipes/walkthrough.html",
             "ml/template.html",
             "ml/src/recipe_lab_evaluation/comparison_assets/extra.svg",
         ):

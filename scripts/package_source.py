@@ -27,7 +27,7 @@ TOOL_VERSION = "1.2.0"
 SCANNER_NAME = "recipe-lab-source-secret-scan"
 SCANNER_VERSION = "2"
 MANIFEST_SCHEMA_VERSION = 1
-POLICY_VERSION = 9
+POLICY_VERSION = 10
 FIXED_ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 MAX_REPORTED_FINDINGS = 20
 
@@ -111,6 +111,7 @@ EXPORT_POLICY = PackagingPolicy(
     allowed_text_paths=frozenset(
         {
             "docs/recommenders.html",
+            "frontend/app/recommenders/walkthrough.html",
             "ml/src/recipe_lab_evaluation/comparison_assets/template.html",
             "ml/src/recipe_lab_evaluation/comparison_assets/dishes.svg",
         }

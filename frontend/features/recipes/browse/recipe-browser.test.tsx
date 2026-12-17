@@ -57,9 +57,24 @@ describe("RecipeBrowser", () => {
     refresh.mockReset();
   });
 
+  it("offers the demo link beside the catalog heading", () => {
+    render(
+      <RecipeBrowser
+        data={page()}
+        query=""
+        demoLink={<a href="/recommenders">Explore Recommenders</a>}
+      />,
+      { wrapper: AnonymousAuth },
+    );
+    expect(
+      screen.getByRole("link", { name: "Explore Recommenders" }),
+    ).toHaveAttribute("href", "/recommenders");
+  });
+
   it("renders searchable recipe cards and query-preserving pagination", () => {
     const { container } = render(
       <RecipeBrowser
+        demoLink={<a href="/recommenders">Explore Recommenders</a>}
         data={page({
           items: [
             recipe(),
@@ -95,6 +110,7 @@ describe("RecipeBrowser", () => {
       screen.getByRole("region", { name: /all recipes matching “carrot”/i }),
     ).toBeInTheDocument();
     expect(screen.getByText("13 public recipes")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Explore Recommenders" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Saved recipes" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Recipe type" })).toBeNull();
     expect(screen.getByRole("combobox", { name: "Sort recipes" })).toHaveValue(

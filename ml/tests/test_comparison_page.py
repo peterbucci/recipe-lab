@@ -8,7 +8,9 @@ from recipe_lab_evaluation import comparison_page
 from recipe_lab_evaluation.cli import main
 from recipe_lab_evaluation.comparison import comparison_data
 
-PUBLISHED_PAGE = Path(__file__).resolve().parents[2] / "docs" / "recommenders.html"
+ROOT = Path(__file__).resolve().parents[2]
+PUBLISHED_PAGE = ROOT / "docs" / "recommenders.html"
+DEMO_PAGE = ROOT / "frontend" / "app" / "recommenders" / "walkthrough.html"
 
 
 def _payload(page: str) -> str:
@@ -17,10 +19,14 @@ def _payload(page: str) -> str:
 
 def test_checked_in_walkthrough_reproduces_the_bounded_report(tmp_path: Path) -> None:
     output = tmp_path / "preview" / "index.html"
-    args = ["compare", "--output", str(output)]
+    demo = tmp_path / "walkthrough.html"
+    args = ["compare", "--output", str(output), "--output", str(demo)]
     assert main(args) == 0
     page = output.read_text(encoding="utf-8")
     assert page == PUBLISHED_PAGE.read_text(encoding="utf-8")
+    assert page == DEMO_PAGE.read_text(encoding="utf-8")
+    assert demo.read_bytes() == output.read_bytes()
+    assert page.count("<!-- recipe-navigation -->") == 1
     assert json.loads(_payload(page)) == comparison_data()
     assert main(args) == 0
     assert output.read_bytes() == page.encode()

@@ -41,7 +41,7 @@ The current implementation includes:
 
 ## Recommendation experiments
 
-[**Compare four recommenders with fictional cooks**](docs/recommenders.html) · On GitHub, choose **Download raw file** and open the HTML file in a browser. It works offline.
+Choose **Explore Recommenders** beside **All recipes** in the demo, or open `/recommenders` directly. Press **Play** to watch four algorithms respond to three fictional cooks. No sign-in is needed. To [run the walkthrough offline](docs/recommenders.html), choose **Download raw file** on GitHub and open it in a browser.
 
 Choose **Theo** and press **Play**. Watch four models rank 48 recipes as he saves and rates dishes. At step five, Collaborative starts using similar cooks and moves Ginger Fried Rice from 42nd to first. Select the dish to see why, then open **Results** to see how often each list predicted a save.
 

@@ -11,6 +11,7 @@ import {
 } from "../features/auth/site-header-member-navigation";
 import { NavigationBlockerProvider } from "../shared/navigation/navigation-blocker-provider";
 import { DemoSessionNotice } from "../features/auth/demo-session-notice";
+import { DemoRecommendersLink } from "../features/auth/demo-recommenders-link";
 import { SiteFooter } from "../shell/site-footer";
 import { SiteHeader } from "../shell/site-header";
 import "./globals.css";
@@ -40,7 +41,9 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
                 mobileNavigation={<SiteMobileNavigation />}
               />
               {children}
-              <SiteFooter />
+              <SiteFooter
+                demoLink={<DemoRecommendersLink className="site-footer__link" />}
+              />
             </div>
           </AuthSessionProvider>
         </NavigationBlockerProvider>
