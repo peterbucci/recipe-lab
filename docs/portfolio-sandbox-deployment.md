@@ -6,11 +6,11 @@ This is not the persistent-production profile. It has no database volume, databa
 
 ## What a merge does
 
-Merging to `main` runs CI on GitHub. Changes to the application or release tooling also trigger a release rehearsal on a disposable runner. Updating the public demo takes two separate steps. An operator starts [Publish portfolio sandbox images](../.github/workflows/publish-portfolio-sandbox.yml) for a reviewed commit, then installs the matching supervisor and pins the verified runtime IDs for both published images on EC2.
+Merging to `main` runs CI on GitHub. Changes to the application or release tooling also trigger a release rehearsal on a disposable runner. By default, an operator starts [Publish portfolio sandbox images](../.github/workflows/publish-portfolio-sandbox.yml) for a reviewed commit, then installs the matching supervisor and pins the verified runtime IDs for both published images on EC2.
 
-Coolify's Traefik proxy routes requests to the service. The daily reset recreates the sandbox with the installed release. It does not fetch the latest code from `main`.
+Coolify's Traefik proxy routes requests to the service. By default the daily reset reuses the installed release. After hosted certification, [automatic updates](automatic-sandbox-updates.md) can publish a tested commit and select it at the next scheduled reset. The release environment still enforces its approval rules.
 
-To identify an existing installation without interrupting visitors, check the selected checkout and the running image IDs on EC2. Limit inspection to the fields below so credentials stay out of the output.
+To identify an existing installation without interrupting visitors, run the read-only [host check](../scripts/check_portfolio_host.py) from a reviewed, operator-owned copy using `sudo -u recipe-lab-sandbox -- /usr/bin/python3 -I -B - < scripts/check_portfolio_host.py`. It reports the selected revision, runtime image IDs, storage, logging and network checks. Compare those IDs with step 3. It cannot inspect AWS or proxy settings. For older installations without the checker, limit inspection to these fields so credentials stay out of the output.
 
 ```bash
 sudo systemctl is-active recipe-lab-portfolio-sandbox.service
@@ -272,7 +272,7 @@ sudo -u recipe-lab-sandbox -- \
   /opt/recipe-lab/tooling/rehearsal-venv/bin/python -c 'import cryptography'
 ```
 
-From the exact release source, run the repository-owned two-generation rehearsal using that locked interpreter and the verified runtime IDs:
+From the exact release source, run the repository-owned three-generation rehearsal using that locked interpreter and the verified runtime IDs.
 
 ```bash
 cd /opt/recipe-lab/current
