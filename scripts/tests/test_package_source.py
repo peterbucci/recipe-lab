@@ -223,6 +223,10 @@ class SuccessfulPackageTests(SourcePackageTestCase):
             "[Service]\nExecStart=/usr/bin/false\n",
         )
         self._write(
+            "deploy/systemd/recipe-lab-release-check.service",
+            "[Service]\nType=oneshot\nExecStart=/usr/bin/false\n",
+        )
+        self._write(
             "deploy/systemd/sandbox.env.example",
             "TRUSTED_PROXY_PROOF_SECRET=<generated-on-host>\n",
         )
@@ -233,12 +237,17 @@ class SuccessfulPackageTests(SourcePackageTestCase):
         files = cast(list[dict[str, Any]], report["files"])
         exported_paths = [file_report["path"] for file_report in files]
         self.assertIn("deploy/systemd/recipe-lab-portfolio-sandbox.service", exported_paths)
+        self.assertIn("deploy/systemd/recipe-lab-release-check.service", exported_paths)
         self.assertIn("deploy/systemd/sandbox.env.example", exported_paths)
         archive_root = f"recipe-lab-{commit_sha[:12]}"
         with zipfile.ZipFile(output) as archive:
             self.assertEqual(
                 archive.read(f"{archive_root}/deploy/systemd/recipe-lab-portfolio-sandbox.service"),
                 b"[Service]\nExecStart=/usr/bin/false\n",
+            )
+            self.assertEqual(
+                archive.read(f"{archive_root}/deploy/systemd/recipe-lab-release-check.service"),
+                b"[Service]\nType=oneshot\nExecStart=/usr/bin/false\n",
             )
             self.assertEqual(
                 archive.read(f"{archive_root}/deploy/systemd/sandbox.env.example"),
@@ -450,6 +459,13 @@ class RejectedTreeTests(SourcePackageTestCase):
     def test_rejects_unreviewed_systemd_service(self) -> None:
         self._commit_and_reject(
             "deploy/systemd/unreviewed.service",
+            "[Service]\nExecStart=/usr/bin/false\n",
+            "File type is not in the export allowlist",
+        )
+
+    def test_rejects_release_check_outside_deployment_directory(self) -> None:
+        self._commit_and_reject(
+            "scripts/recipe-lab-release-check.service",
             "[Service]\nExecStart=/usr/bin/false\n",
             "File type is not in the export allowlist",
         )

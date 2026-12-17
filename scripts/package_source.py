@@ -106,10 +106,11 @@ EXPORT_POLICY = PackagingPolicy(
             "sandbox.env.example",
         }
     ),
-    # Only these comparison documents and assets qualify for text scanning
-    # without allowing arbitrary HTML or SVG files elsewhere in the tree.
+    # Review each exceptional path as text. Do not allow arbitrary service
+    # units, HTML or SVG files elsewhere in the tree.
     allowed_text_paths=frozenset(
         {
+            "deploy/systemd/recipe-lab-release-check.service",
             "docs/recommenders.html",
             "frontend/app/recommenders/walkthrough.html",
             "ml/src/recipe_lab_evaluation/comparison_assets/template.html",
