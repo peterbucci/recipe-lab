@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthSessionProvider } from "./auth-session-provider";
 import { SignInAccess } from "./sign-in-access";
@@ -84,12 +84,12 @@ describe("sandbox entry", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Start the demo" }));
     const error = await screen.findByRole("alert");
     expect(error).toHaveTextContent(/This demo ended/);
-    expect(error).toHaveFocus();
+    await waitFor(() => expect(error).toHaveFocus());
     expect(screen.queryByRole("button", { name: "Start the demo" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Continue to secure sign in" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry sign-in options" }));
     const retry = await screen.findByRole("button", { name: "Start the demo" });
-    expect(retry).toHaveFocus();
+    await waitFor(() => expect(retry).toHaveFocus());
     expect(request).toHaveBeenCalledTimes(4);
     expect(request.mock.calls[3][1].method).toBe("GET");
     expect(navigation.replace).not.toHaveBeenCalled();
@@ -111,11 +111,12 @@ describe("sandbox entry", () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Start the demo" }));
     const error = await screen.findByRole("alert");
-    expect(error).toHaveFocus();
+    await waitFor(() => expect(error).toHaveFocus());
     expect(error).toHaveTextContent("unavailable or resetting");
     expect(screen.queryByRole("button", { name: "Start the demo" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry sign-in options" }));
-    expect(await screen.findByRole("button", { name: "Start the demo" })).toHaveFocus();
+    const retry = await screen.findByRole("button", { name: "Start the demo" });
+    await waitFor(() => expect(retry).toHaveFocus());
     expect(request.mock.calls.map(([, init]) => init.method)).toEqual(["GET", "GET", "POST", "GET"]);
     expect(navigation.replace).not.toHaveBeenCalled();
   });
