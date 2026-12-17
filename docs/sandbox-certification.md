@@ -34,7 +34,16 @@ The schema 1 artifact for this run recorded these local image IDs. The [job log]
 
 Deployment requires separate registry manifest digests.
 
-**Finding.** A lost entry response could cause a server error on retry when the database returned the session deadline in a different time zone. The fix normalizes cookie dates to UTC without extending access. Repeat both workflows on the exact merged revision containing this correction and the [expanded checks](testing.md#portfolio-sandbox-checks). Keep this earlier record for comparison.
+**Finding.** A lost entry response could cause a server error on retry when the database returned the session deadline in a different time zone. The fix normalizes cookie dates to UTC without extending access.
+
+## Follow-up after #353
+
+On 17 December the [merged correction](https://github.com/peterbucci/recipe-lab/commit/05f079198a1f3c4d57f2ed753a574dfb0c3c5a9c) passed [full CI](https://github.com/peterbucci/recipe-lab/actions/runs/50135321698) and all 14 [release checks](https://github.com/peterbucci/recipe-lab/actions/runs/50135321516). The [schema 2 report](https://github.com/peterbucci/recipe-lab/actions/runs/50135321516/artifacts/17153818092) names that same commit. Three disposable generations ran over loopback TLS with a 120-second lifetime. The [expanded checks](testing.md#portfolio-sandbox-checks) covered repeated entry, the request limit, independent database expiry, recovery from interrupted early disposal, rejection of old sessions and writes, and cleanup.
+
+The report identifies the following local images and marks hosted controls as unverified.
+
+- Backend `sha256:0b9b1620ae4b62159a7ae80a4a68a030d546c154322903c9868959b4cd736c44`
+- Frontend `sha256:d15aab373efb295b285e369ef6b06cd4faf0317af06918e0e70eadb8cd6d770d`
 
 ## Hosted checks and handoff
 

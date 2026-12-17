@@ -26,6 +26,13 @@ on:
       - pyproject.toml
       - uv.lock
       - scripts/package_source.py
+      - scripts/activate_portfolio_release.py
+      - scripts/check_portfolio_host.py
+      - scripts/portfolio_release_source.py
+      - scripts/select_portfolio_release.py
+      - scripts/tests/test_activate_portfolio_release.py
+      - scripts/tests/test_check_portfolio_host.py
+      - scripts/tests/test_portfolio_release_source.py
       - scripts/rehearse_portfolio_sandbox.py
       - scripts/verify_repository_policy.py
       - scripts/rehearse_release.py
@@ -59,6 +66,13 @@ on:
       - pyproject.toml
       - uv.lock
       - scripts/package_source.py
+      - scripts/activate_portfolio_release.py
+      - scripts/check_portfolio_host.py
+      - scripts/portfolio_release_source.py
+      - scripts/select_portfolio_release.py
+      - scripts/tests/test_activate_portfolio_release.py
+      - scripts/tests/test_check_portfolio_host.py
+      - scripts/tests/test_portfolio_release_source.py
       - scripts/rehearse_portfolio_sandbox.py
       - scripts/verify_repository_policy.py
       - scripts/rehearse_release.py
@@ -184,7 +198,11 @@ jobs:
           python -m unittest \
             scripts.tests.test_rehearse_release \
             scripts.tests.test_verify_production_images
-          python -m pytest scripts/tests/test_portfolio_deployment_artifacts.py
+          python -m pytest \
+            scripts/tests/test_portfolio_deployment_artifacts.py \
+            scripts/tests/test_activate_portfolio_release.py \
+            scripts/tests/test_check_portfolio_host.py \
+            scripts/tests/test_portfolio_release_source.py
           cd backend
           python -m pytest \
             tests/test_account_deletion_recovery.py \
