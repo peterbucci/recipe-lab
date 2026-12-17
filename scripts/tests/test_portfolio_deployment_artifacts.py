@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 import yaml
+
+from scripts import select_portfolio_release as release
 
 REPOSITORY = Path(__file__).parents[2]
 WORKFLOW = REPOSITORY / ".github" / "workflows" / "publish-portfolio-sandbox.yml"
@@ -12,9 +15,29 @@ RUNBOOK = REPOSITORY / "docs" / "portfolio-sandbox-deployment.md"
 REHEARSAL_WORKFLOW = REPOSITORY / ".github" / "workflows" / "release-rehearsal.yml"
 
 
-def test_release_workflow_is_manual_least_privilege_and_exact_commit_gated() -> None:
+def test_release_workflow_is_opt_in_least_privilege_and_exact_commit_gated() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
 
+    config = yaml.load(workflow, Loader=yaml.BaseLoader)
+    assert set(config["on"]) == {"workflow_dispatch", "workflow_run"}
+    assert config["on"]["workflow_run"] == {
+        "branches": ["main"],
+        "types": ["completed"],
+        "workflows": ["CI", "Release rehearsal"],
+    }
+    jobs = config["jobs"]
+    assert "vars.RECIPE_LAB_AUTO_DEPLOY == 'true'" in jobs["select"]["if"]
+    assert "github.event.workflow_run.head_sha == github.sha" in jobs["select"]["if"]
+    assert '&& "$CONFIRM_PUBLISH" != "true"' in workflow
+    assert jobs["verify"]["if"] == "needs.select.outputs.publish == 'true'"
+    assert jobs["publish"]["permissions"] == {"packages": "write"}
+    assert jobs["publish"]["environment"] == "portfolio-sandbox-release"
+    assert (
+        "github.event.workflow_run.head_sha || inputs.expected_commit"
+        in (config["concurrency"]["group"])
+    )
+    assert workflow.index("git ls-remote") < workflow.index("docker/login-action@")
+    assert '"$current" != "$SOURCE_COMMIT"' in workflow
     assert "workflow_dispatch:" in workflow
     assert "pull_request:" not in workflow
     assert "push:" not in workflow
@@ -23,9 +46,106 @@ def test_release_workflow_is_manual_least_privilege_and_exact_commit_gated() -> 
     assert "contents: read" in workflow
     assert "packages: write" in workflow
     assert "expected_commit must be a full lowercase commit SHA" in workflow
-    assert 'require_success("ci.yml")' in workflow
-    assert 'require_success("release-rehearsal.yml")' in workflow
+    assert "python scripts/select_portfolio_release.py" in workflow
     assert "git merge-base --is-ancestor" in workflow
+
+
+@pytest.fixture
+def gates(monkeypatch):
+    repository = {"full_name": "peterbucci/recipe-lab", "default_branch": "main"}
+    sha = "a" * 40
+    monkeypatch.setenv("GITHUB_REPOSITORY", repository["full_name"])
+    monkeypatch.setenv("GITHUB_SHA", sha)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_run")
+    monkeypatch.setenv("AUTO_DEPLOY", "true")
+    run = {
+        "id": 4,
+        "head_repository": repository,
+        "head_sha": sha,
+        "head_branch": "main",
+        "event": "push",
+        "conclusion": "success",
+        "status": "completed",
+        "run_attempt": 1,
+    }
+    responses = {
+        "workflows/ci.yml/runs": {"workflow_runs": [run.copy()]},
+        "workflows/release-rehearsal.yml/runs": {"workflow_runs": [dict(run, id=5)]},
+        "artifacts": {"total_count": 0},
+    }
+
+    def github(path, **params):
+        if path == "artifacts":
+            assert params == {"name": f"portfolio-sandbox-release-{sha}"}
+        else:
+            assert params["branch"] == "main" and params["head_sha"] == sha
+            if "workflow_run" in event:
+                assert params["event"] == "push" and "status" not in params
+        return responses[path]
+
+    event = {"repository": repository, "workflow_run": run}
+    monkeypatch.setattr(release, "_github", github)
+    return event, sha, responses
+
+
+@pytest.mark.parametrize("trigger", [4, 5])
+def test_later_check_can_publish_once_and_only_when_enabled(gates, monkeypatch, trigger):
+    event, sha, responses = gates
+    event["workflow_run"]["id"] = trigger
+    monkeypatch.setenv("AUTO_DEPLOY", "false")
+    assert release.select(event, sha) is None
+    monkeypatch.setenv("AUTO_DEPLOY", "true")
+    assert release.select(event, sha) == (4, 5)
+    responses["artifacts"]["total_count"] = 1
+    assert release.select(event, sha) is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"head_repository": {"full_name": "someone/fork"}},
+        {"head_sha": "b" * 40},
+        {"head_branch": "feature"},
+        {"conclusion": "failure"},
+        {"event": "pull_request"},
+        {"event": "workflow_dispatch"},
+        {"run_attempt": 2},
+        {"id": 3},
+    ],
+)
+def test_untrusted_or_outdated_completion_cannot_publish(gates, change):
+    event, sha, _ = gates
+    event["workflow_run"].update(change)
+    assert release.select(event, sha) is None
+
+
+def test_incomplete_or_stale_push_gate_never_uses_older_green_run(gates, monkeypatch):
+    event, sha, responses = gates
+    runs = responses["workflows/release-rehearsal.yml/runs"]["workflow_runs"]
+    original = runs.pop()
+    assert release.select(event, sha) is None
+    runs.append(original)
+    runs.append(dict(original, id=6, status="in_progress", conclusion=None))
+    assert release.select(event, sha) is None
+    runs[-1].update(status="completed", conclusion="failure")
+    assert release.select(event, sha) is None
+    runs.pop()
+    monkeypatch.setenv("GITHUB_SHA", "b" * 40)
+    assert release.select(event, sha) is None
+
+
+def test_manual_release_accepts_prior_revision_with_verified_dispatch_gates(gates, monkeypatch):
+    event, sha, responses = gates
+    del event["workflow_run"]
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("GITHUB_SHA", "b" * 40)
+    monkeypatch.setenv("AUTO_DEPLOY", "false")
+    runs = responses["workflows/ci.yml/runs"]["workflow_runs"]
+    runs[0]["event"] = "workflow_dispatch"
+    assert release.select(event, sha) == (4, 5)
+    runs.clear()
+    with pytest.raises(SystemExit, match="No successful exact-commit"):
+        release.select(event, sha)
 
 
 def test_release_workflow_verifies_the_registry_digests_and_resumes_safely() -> None:

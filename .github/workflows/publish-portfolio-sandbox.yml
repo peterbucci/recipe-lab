@@ -1,6 +1,10 @@
 name: Publish portfolio sandbox images
 
 on:
+  workflow_run:
+    workflows: [CI, Release rehearsal]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       release_ref:
@@ -20,28 +24,37 @@ on:
 permissions: {}
 
 concurrency:
-  group: portfolio-sandbox-publish-${{ inputs.expected_commit }}
+  group: portfolio-sandbox-publish-${{ github.event.workflow_run.head_sha || inputs.expected_commit }}
   cancel-in-progress: false
 
 jobs:
   select:
     name: Select reviewed source
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (vars.RECIPE_LAB_AUTO_DEPLOY == 'true' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+       github.event.workflow_run.head_sha == github.sha)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       actions: read
       contents: read
     outputs:
+      publish: ${{ steps.gates.outputs.publish }}
       ci_run_id: ${{ steps.gates.outputs.ci_run_id }}
       commit: ${{ steps.selection.outputs.commit }}
       rehearsal_run_id: ${{ steps.gates.outputs.rehearsal_run_id }}
     steps:
-      - name: Check out the explicitly selected ref
+      - name: Check out the workflow revision and history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
-          ref: ${{ inputs.release_ref }}
+          ref: ${{ github.sha }}
 
       - name: Require the expected commit on the default branch
         id: selection
@@ -49,10 +62,11 @@ jobs:
         env:
           CONFIRM_PUBLISH: ${{ inputs.confirm_publish }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+          EXPECTED_COMMIT: ${{ github.event.workflow_run.head_sha || inputs.expected_commit }}
+          RELEASE_REF: ${{ github.event.workflow_run.head_sha || inputs.release_ref }}
         run: |
           set -euo pipefail
-          if [[ "$CONFIRM_PUBLISH" != "true" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$CONFIRM_PUBLISH" != "true" ]]; then
             echo "Publishing was not explicitly confirmed."
             exit 1
           fi
@@ -60,13 +74,18 @@ jobs:
             echo "expected_commit must be a full lowercase commit SHA."
             exit 1
           fi
-          selected_commit="$(git rev-parse --verify 'HEAD^{commit}')"
+          selected_commit="$(git rev-parse --verify --end-of-options "${RELEASE_REF}^{commit}")"
           if [[ "$selected_commit" != "$EXPECTED_COMMIT" ]]; then
             echo "The selected ref did not resolve to expected_commit."
             exit 1
           fi
           git fetch --no-tags origin \
             "+refs/heads/${DEFAULT_BRANCH}:refs/remotes/origin/${DEFAULT_BRANCH}"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" && \
+                "$(git rev-parse "refs/remotes/origin/${DEFAULT_BRANCH}")" != "$selected_commit" ]]; then
+            echo "The default branch has advanced. Skipping this revision."
+            exit 0
+          fi
           if ! git merge-base --is-ancestor \
             "$selected_commit" "refs/remotes/origin/${DEFAULT_BRANCH}"; then
             echo "The selected commit is not on the default branch."
@@ -75,69 +94,18 @@ jobs:
           echo "commit=$selected_commit" >> "$GITHUB_OUTPUT"
 
       - name: Require exact-commit CI and release rehearsal
+        if: steps.selection.outputs.commit != ''
         id: gates
-        shell: bash
         env:
           ACTIONS_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import json
-          import os
-          from urllib.parse import quote, urlencode
-          from urllib.request import Request, urlopen
-
-          repository = os.environ["GITHUB_REPOSITORY"]
-          commit = os.environ["EXPECTED_COMMIT"]
-          default_branch = os.environ["DEFAULT_BRANCH"]
-          token = os.environ["ACTIONS_READ_TOKEN"]
-          accepted_events = {"push", "workflow_dispatch"}
-
-          def require_success(workflow: str) -> int:
-              query = urlencode(
-                  {"branch": default_branch, "head_sha": commit, "status": "success", "per_page": 100}
-              )
-              url = (
-                  f"https://api.github.com/repos/{repository}/actions/workflows/"
-                  f"{quote(workflow, safe='')}/runs?{query}"
-              )
-              request = Request(
-                  url,
-                  headers={
-                      "Accept": "application/vnd.github+json",
-                      "Authorization": f"Bearer {token}",
-                      "X-GitHub-Api-Version": "2022-11-28",
-                  },
-              )
-              with urlopen(request, timeout=20) as response:
-                  payload = json.load(response)
-              matches = [
-                  run
-                  for run in payload.get("workflow_runs", [])
-                  if run.get("head_sha") == commit
-                  and run.get("head_branch") == default_branch
-                  and run.get("conclusion") == "success"
-                  and run.get("event") in accepted_events
-                  and isinstance(run.get("id"), int)
-              ]
-              if not matches:
-                  raise SystemExit(
-                      f"No successful exact-commit {workflow} run exists on the default branch."
-                  )
-              return max(matches, key=lambda run: (run.get("run_attempt", 0), run["id"]))["id"]
-
-          ci_run_id = require_success("ci.yml")
-          rehearsal_run_id = require_success("release-rehearsal.yml")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"ci_run_id={ci_run_id}\n")
-              output.write(f"rehearsal_run_id={rehearsal_run_id}\n")
-          PY
+          AUTO_DEPLOY: ${{ vars.RECIPE_LAB_AUTO_DEPLOY }}
+          EXPECTED_COMMIT: ${{ steps.selection.outputs.commit }}
+        run: python scripts/select_portfolio_release.py
 
   verify:
     name: Build, verify, and scan
     needs: select
+    if: needs.select.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -331,6 +299,21 @@ jobs:
           set -euo pipefail
           test "$(trivy --version | awk '/^Version:/ {print $2; exit}')" = "0.74.0"
           trivy image --download-db-only --no-progress
+
+      - name: Recheck automatic publication after environment approval
+        if: github.event_name == 'workflow_run'
+        shell: bash
+        env:
+          AUTO_DEPLOY: ${{ vars.RECIPE_LAB_AUTO_DEPLOY }}
+        run: |
+          set -euo pipefail
+          test "$AUTO_DEPLOY" = true
+          remote="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          current="$(git ls-remote --exit-code --refs "$remote" refs/heads/main | cut -f1)"
+          if [[ "$current" != "$SOURCE_COMMIT" ]]; then
+            echo "The default branch advanced during verification. Publication stopped."
+            exit 1
+          fi
 
       - name: Log in to GHCR only for publication
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
