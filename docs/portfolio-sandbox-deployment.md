@@ -259,7 +259,8 @@ sudo docker rm "$uv_container"
 sudo install -o root -g root -m 0755 "$uv_stage/uv" /opt/recipe-lab/tooling/uv-0.12.6
 sudo rm "$uv_stage/uv"
 rmdir "$uv_stage"
-test "$(/opt/recipe-lab/tooling/uv-0.12.6 --version)" = 'uv 0.12.6'
+# The pinned binary can append its build platform after the version.
+test "$(/opt/recipe-lab/tooling/uv-0.12.6 --version | cut -d' ' -f1,2)" = 'uv 0.12.6'
 sudo env \
   UV_PROJECT_ENVIRONMENT=/opt/recipe-lab/tooling/rehearsal-venv \
   UV_PYTHON_DOWNLOADS=never \
