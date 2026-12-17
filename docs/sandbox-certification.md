@@ -4,9 +4,9 @@
 
 ## Existing public demo
 
-The [September EC2 rehearsal](https://github.com/peterbucci/recipe-lab/pull/311) verified how Docker resolves both application images on the host. The latest [image publication](https://github.com/peterbucci/recipe-lab/actions/runs/35997012592) as of this review was a manual run on 24 September for `d374382`.
+The [September EC2 rehearsal](https://github.com/peterbucci/recipe-lab/pull/311) verified how Docker resolves both application images on the host. On 17 December at 20:25 UTC, the service was active and its installed source matched the [September publication](https://github.com/peterbucci/recipe-lab/actions/runs/35997012592) at `d374382`. Both running image IDs matched the recorded manifest digests.
 
-On 17 December the public catalog was reachable. The sign-in page still showed the earlier account expiry message and `/recommenders` showed a missing-page message. These observations cannot identify the exact release running on EC2. [Check the running images and supervisor revision](portfolio-sandbox-deployment.md#what-a-merge-does) before planning an update.
+The public catalog was reachable and the sign-in page still showed the earlier account expiry message. The public `/recommenders` page was missing. [Check the running images and supervisor revision](portfolio-sandbox-deployment.md#what-a-merge-does) again before switching releases.
 
 ## Scope decision
 
@@ -45,9 +45,22 @@ The report identifies the following local images and marks hosted controls as un
 - Backend `sha256:0b9b1620ae4b62159a7ae80a4a68a030d546c154322903c9868959b4cd736c44`
 - Frontend `sha256:d15aab373efb295b285e369ef6b06cd4faf0317af06918e0e70eadb8cd6d770d`
 
+## Isolated EC2 rehearsal on 17 December 2026
+
+The [approved publication](https://github.com/peterbucci/recipe-lab/actions/runs/50139402518) for `05f079198a1f3c4d57f2ed753a574dfb0c3c5a9c` produced [release evidence](https://github.com/peterbucci/recipe-lab/actions/runs/50139402518/artifacts/17159567742) at 20:24 UTC. The host verified both manifest digests and matching platform configuration IDs. The release checkout remained detached and separate from the public service.
+
+| Image | Registry digest and EC2 runtime ID | Platform configuration ID |
+| --- | --- | --- |
+| Backend | `sha256:81e02ad289276c52c44714af87727931885dbc121ebdaf868d410972b3699d5d` | `sha256:4098a245d8b69f851a701fe76d7246d1e178cfe503b0f566f353c80a7979e740` |
+| Frontend | `sha256:1b58e70192a5dd78b37f612f64aa6b10f173595dde7d5d437c4ee7592b67fc9a` | `sha256:d33481cc18c1ecfbb406f037f2af0fc2d7156744f2d4e5d6a6aa20bec065e1fc` |
+
+- **20:25–20:30 UTC.** The host had no swap. The existing database used tmpfs. Container logging and per-router access logs, metrics and tracing were off. The frontend listener was private. Neither API nor database published a host port. The regional AWS Backup inventory showed no plans or protected resources. The only owned EBS snapshot was labeled as predating the September deployment. Provider and independent monitoring review remains open.
+- **20:30–20:31 UTC.** Both candidate images passed the host scan. The September pair failed the rescan and is excluded from rollback. Select a second verified release before changing public traffic.
+- **20:31–20:36 UTC.** The repository rehearsal ran with a separate Docker label and loopback port so the live supervisor could keep running. Three synthetic generations used 120-second lifetimes. Secure cookies, visitor actions, request limits, independent database expiry, clean reseeding, stale session and write rejection, interrupted reset recovery and cleanup passed. The staged `/recommenders` returned HTTP 200. The final inventory contained zero test containers, networks or volumes. The public service remained on its existing revision.
+
 ## Hosted checks and handoff
 
-**Unverified.** The runner cannot prove the live host, proxy, CDN or provider settings. Follow the [protected host checklist](portfolio-sandbox-deployment.md#8-complete-hosted-certification) to record actual storage, backup, logging, capacity, HTTPS, abuse limits, alert delivery and restart behavior. Include keyboard and screen-reader recovery, the public contact and the report path. A missing result blocks rollout of the candidate.
+**Public rollout pending.** The isolated test used loopback TLS. It did not switch the running supervisor or route visitors through the new build. Under protected access, complete the [host checklist](portfolio-sandbox-deployment.md#8-complete-hosted-certification), including rollback, independent alerts, capacity, HTTPS, shared request throttling across replacement, failure recovery, keyboard and screen-reader recovery, the public contact and the report path. A missing result blocks rollout of the candidate.
 
 For unexpected personal or abusive material, [withdraw traffic and verify early disposal](portfolio-sandbox-deployment.md#early-reset-and-disposal). If an external copy exists, restrict access and restore, request removal, and keep the demo offline until disposal is verified.
 

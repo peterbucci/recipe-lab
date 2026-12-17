@@ -14,7 +14,9 @@ An update waits for the sandbox to finish its current 24-hour visit window. A me
 
 Use the [manual deployment procedure](portfolio-sandbox-deployment.md) for the initial release containing this automation. Complete its protected host checks, including a rollback drill. Set up the following while staging protection is active and the supervisor is stopped after verified disposal. Do not interrupt a public generation to enable automation.
 
-The host needs system Python 3.11 or later, the locked Python 3.12+ rehearsal interpreter in step 5, Docker with Buildx, Git, Trivy 0.74.0 and enough room for both releases. Test the temporary startup memory ceiling alongside MAGE. The selector refuses a new checkout with less than 4 GiB free. It assumes anonymous read access to the public repository and packages. Leave private deployments on the manual procedure.
+The host needs system Python 3.11 or later, the locked Python 3.12+ rehearsal interpreter in step 5, Docker with Buildx, Git, Trivy 0.74.0 and enough room for both releases. Verify that `/opt/recipe-lab/tooling/rehearsal-venv` uses the baseline's lockfile. The selector refuses a new checkout with less than 4 GiB free. It assumes anonymous read access to the public repository and packages. Leave private deployments on the manual procedure.
+
+The [release check](../deploy/systemd/recipe-lab-release-check.service) runs once before each automatic start, including restarts after expiry. It has its own 1 GiB memory limit and temporary scan cache. The supervisor keeps its 256 MiB limit. Test capacity alongside MAGE. The checker does not load the proxy configuration or receive its secret. Only the checker needs write access to the automatic release directory.
 
 Create a repository-scoped reader with just Actions and Contents read access. Install its value on EC2 in `/etc/recipe-lab/release-reader`, owned by root, group `recipe-lab-sandbox`, mode `0640`. Use a secure editor. Never put the value in a command, screenshot or issue. The reader is only for checking GitHub and retrieving the small artifact.
 
@@ -54,10 +56,12 @@ sudo ln -s "$release" "$root/automatic/current"
 sudo ln -s "$root/automatic/current" "$root/.enable-automatic"
 sudo mv -T "$root/.enable-automatic" "$root/current"
 unit=recipe-lab-portfolio-sandbox.service
+check=recipe-lab-release-check.service
+sudo install -m 0644 "$release/deploy/systemd/$check" "/etc/systemd/system/$check"
 sudo install -D -m 0644 "$release/deploy/systemd/automatic-release.ini" \
   "/etc/systemd/system/$unit.d/30-automatic-release.conf"
 sudo systemctl daemon-reload
-sudo systemd-analyze verify "/etc/systemd/system/$unit"
+sudo systemd-analyze verify "/etc/systemd/system/$unit" "/etc/systemd/system/$check"
 sudo systemctl start "$unit"
 ```
 
@@ -73,7 +77,7 @@ Set the GitHub repository Actions variable `RECIPE_LAB_AUTO_DEPLOY` to `true` on
 
 ## If an update fails
 
-Alert the operator on an automatic release rejection, failed unit, overdue disposal or missing readiness. The selector keeps the prior selection on failed verification. The supervisor independently checks for leftovers and can refuse startup. After the switch, a startup failure requires operator review. Never clear a fail-stop marker automatically.
+Alert the operator on an automatic release rejection, failure of either unit, overdue disposal or missing readiness. A failed check leaves the prior selection in place. The supervisor waits for the check to finish and independently checks for leftovers before serving. After the switch, a startup failure requires operator review. Never clear a fail-stop marker automatically.
 
 If a host crash leaves an unselected checkout in `automatic/<sha>`, the selector refuses to overwrite it. Pause updates and verify that neither the service nor a rollback reference uses it. Check the detached HEAD and release record against that exact name. Move only the verified orphan aside for inspection before retrying.
 

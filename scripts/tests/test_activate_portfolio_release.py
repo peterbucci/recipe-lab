@@ -16,14 +16,29 @@ def test_optional_drop_in_respects_supervisor_and_uses_per_checkout_pins():
     automatic = (units / "automatic-release.ini").read_text(encoding="utf-8")
     start = service.split("\nExecStart=", 1)[1].split("\nRestart=", 1)[0]
     assert f"ExecStart=\nExecStart={start} --once\n" in automatic
-    assert (
-        "ExecStartPre=/usr/bin/python3 -I -B "
-        "/opt/recipe-lab/tooling/auto/activate_portfolio_release.py" in automatic
-    )
     assert f"EnvironmentFile=/opt/recipe-lab/current/{release.PINS}" in automatic
     assert "Restart=always" in automatic and "RestartPreventExitStatus=" not in automatic
     assert "RestartPreventExitStatus=78" in service and "User=recipe-lab-sandbox" in service
     assert "User=" not in automatic and "ExecStartPre=+" not in automatic
+
+
+def test_daily_checker_runs_before_each_start_with_a_separate_memory_limit():
+    units = Path(__file__).parents[2] / "deploy/systemd"
+    name = "recipe-lab-release-check.service"
+    checker = (units / name).read_text(encoding="utf-8")
+    automatic = (units / "automatic-release.ini").read_text(encoding="utf-8")
+    assert f"Wants={name}\n" in automatic and f"After={name}\n" in automatic
+    for setting in ("MemoryMax=", "ExecStartPre=", "ReadWritePaths="):
+        assert setting not in automatic
+    assert "Type=oneshot" in checker and "RemainAfterExit=" not in checker
+    assert "RefuseManualStart=yes" in checker and "User=recipe-lab-sandbox" in checker
+    assert "MemoryMax=1G" in checker.splitlines() and "MemorySwapMax=0" in checker
+    assert "EnvironmentFile=" not in checker
+    assert "ReadWritePaths=/opt/recipe-lab/automatic" in checker
+    assert (
+        "ExecStart=/usr/bin/python3 -I -B "
+        "/opt/recipe-lab/tooling/auto/activate_portfolio_release.py" in checker
+    )
 
 
 @pytest.mark.parametrize("store", ["classic", "containerd"])

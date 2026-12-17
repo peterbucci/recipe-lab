@@ -1,6 +1,6 @@
 """Select a verified release between visits. Installed separately from the checkout.
 
-Run as the sandbox service user in ExecStartPre. Never stop a service, change
+Run as the sandbox service user before each start. Never stop a service, change
 routing, remove containers, or carry a database across the release boundary.
 """
 
@@ -53,6 +53,9 @@ def command(*args: str, cwd: Path | None = None, timeout: int = 180) -> str:
         env={
             "PATH": "/usr/local/bin:/usr/bin:/bin",
             "HOME": str(STATE),
+            # The check unit has a private /tmp that disappears on exit.
+            "TRIVY_CACHE_DIR": "/tmp/recipe-lab-trivy",
+            "GOMEMLIMIT": "768MiB",
             "GIT_TERMINAL_PROMPT": "0",
             "PYTHONDONTWRITEBYTECODE": "1",
         },
@@ -121,6 +124,8 @@ def _verify_rollback(active: Path) -> None:
         command(
             "trivy",
             "image",
+            "--parallel",
+            "2",
             "--image-src",
             "remote",
             "--scanners",
