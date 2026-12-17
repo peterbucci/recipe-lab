@@ -11,6 +11,7 @@ import {
 import {
   assertSessionUnchanged,
   CSRF_COOKIE_NAME,
+  guardDemoRequest,
   memberMutationHeaders as browserMemberMutationHeaders,
   notifySessionExpired,
   readCookie,
@@ -324,9 +325,12 @@ export async function authRequest(
   options: AuthRequestOptions,
 ): Promise<ApiJsonResponse> {
   const headers = { Accept: "application/json", ...options.headers };
-
+  // Successful logout and entry intentionally replace the browser cookies.
+  const verifyVisit = path === "/api/auth/logout" || (path === "/api/auth/demo" && options.method === "POST")
+    ? undefined : guardDemoRequest(options.kind);
+  let response: ApiJsonResponse;
   try {
-    return await executeJsonApiRequest(
+    response = await executeJsonApiRequest(
       normalizeApiPath(path),
       {
         body: options.body,
@@ -346,6 +350,7 @@ export async function authRequest(
       },
     );
   } catch (error) {
+    verifyVisit?.();
     if (error instanceof ApiTransportError) {
       if (
         (error.reason === "aborted" || error.reason === "not_sent") &&
@@ -359,11 +364,13 @@ export async function authRequest(
       if (error.reason === "network" || error.reason === "timeout") {
         throw error;
       }
-      if (error.status === 401) notifySessionExpired();
+      if (error.status === 401 || (verifyVisit && error.code === "sandbox_unavailable")) notifySessionExpired();
       throw fromTransportError(error);
     }
     throw error;
   }
+  verifyVisit?.();
+  return response;
 }
 
 export async function fetchAuthSession(

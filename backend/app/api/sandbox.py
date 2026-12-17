@@ -1,30 +1,45 @@
 from collections.abc import Iterator
-from typing import Annotated
 
-from fastapi import Depends, Response
+from fastapi import Response
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import SettingsDependency
-from app.db.session import SessionLocal
+from app.api.dependencies import SessionDependency, SettingsDependency
 from app.services.auth import utc_now
-from app.services.sandbox import verify_active_generation
-
-
-def get_sandbox_admission_session(settings: SettingsDependency) -> Iterator[Session | None]:
-    # Admission has its own read transaction; route workflows retain ownership
-    # of their request session and may start their own transaction normally.
-    if not settings.sandbox.enabled:
-        yield None
-        return
-    with SessionLocal() as session:
-        yield session
+from app.services.sandbox import require_generation_window, verify_active_generation
 
 
 def require_active_sandbox(
     settings: SettingsDependency,
     response: Response,
-    session: Annotated[Session | None, Depends(get_sandbox_admission_session)],
-) -> None:
-    if session is not None:
-        response.headers["Cache-Control"] = "no-store"
-        verify_active_generation(session, settings=settings, now=utc_now())
+    session: SessionDependency,
+) -> Iterator[None]:
+    if not settings.sandbox.enabled:
+        yield
+        return
+
+    response.headers["Cache-Control"] = "no-store"
+
+    def verify_binding(current: Session) -> None:
+        verify_active_generation(current, settings=settings, now=utc_now())
+        # A pool checkout or the generation lookup itself can block.
+        require_generation_window(settings, now=utc_now())
+
+    # Finish the independent admission read before the request needs a connection.
+    # The route and abuse limiter still own their separate transaction boundaries.
+    with Session(bind=session.get_bind()) as admission:
+        verify_binding(admission)
+
+    def guard_commit(pending: Session) -> None:
+        if pending.in_nested_transaction():
+            return
+        # A request admitted just before reset can wait on a lock. Flush before
+        # the final check so those writes are still reversible when time runs out.
+        pending.flush()
+        verify_binding(pending)
+
+    event.listen(session, "before_commit", guard_commit)
+    try:
+        yield
+    finally:
+        event.remove(session, "before_commit", guard_commit)

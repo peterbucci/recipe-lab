@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  checkBoundSession,
+  guardDemoRequest,
   memberMutationHeaders,
   notifySessionExpired,
 } from "./browser-session";
@@ -52,9 +52,8 @@ export async function browserApiRequest(
   const headers = new Headers(options.headers);
   if (!headers.has("Accept")) headers.set("Accept", "application/json");
 
-  if (options.kind === "query") {
-    checkBoundSession();
-  } else {
+  const verifyVisit = guardDemoRequest(options.kind);
+  if (options.kind === "mutation") {
     // Only operations whose backend contract is idempotent carry an identity.
     // Strip a caller-supplied header so identity can never bypass validation.
     headers.delete("Idempotency-Key");
@@ -80,25 +79,29 @@ export async function browserApiRequest(
         redirect: "error",
       },
       {
-        errorContract: options.errorContract,
+        errorContract: verifyVisit ? {
+          ...options.errorContract,
+          knownCodes: new Set([...options.errorContract.knownCodes, "sandbox_unavailable"]),
+        } : options.errorContract,
         kind: options.kind,
         responseBody: options.responseBody,
-        retry: options.kind === "query" ? options.retry : undefined,
+        // Retrying with cookies from a replacement visit could read its data.
+        retry: options.kind === "query" && !verifyVisit ? options.retry : "never",
         signal: options.signal,
         timeoutMs: options.timeoutMs ?? BROWSER_API_TIMEOUT_MS,
       },
     );
   } catch (error) {
+    verifyVisit?.();
     if (
       error instanceof ApiTransportError &&
-      error.status === 401 &&
-      options.sessionExpiry !== "local"
+      ((error.status === 401 && options.sessionExpiry !== "local") ||
+        (verifyVisit && error.code === "sandbox_unavailable"))
     ) {
       notifySessionExpired();
     }
     throw error;
   }
-  // A read may have retried after a different tab started a new session.
-  if (options.kind === "query") checkBoundSession(true);
+  verifyVisit?.();
   return response;
 }

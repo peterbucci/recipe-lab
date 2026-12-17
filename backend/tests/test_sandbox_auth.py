@@ -11,7 +11,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
 
-from app.api.sandbox import get_sandbox_admission_session
+import app.api.sandbox as sandbox_admission
+from app.api.routes import recipe_drafts
 from app.core.config import Settings, get_settings
 from app.core.security import (
     AUTH_CSRF_COOKIE_NAME,
@@ -19,9 +20,10 @@ from app.core.security import (
     AUTH_SESSION_COOKIE_NAME,
     token_digest,
 )
-from app.models import AbuseRateLimitBucket, OIDCIdentity, User, UserSession
+from app.models import AbuseRateLimitBucket, OIDCIdentity, RecipeDraft, User, UserSession
 from app.models.auth import SandboxVisitorEntry
 from app.models.sandbox import SandboxGeneration
+from app.schemas.recipe_drafts import RecipeDraftDetailResponse
 from app.services.auth import (
     DemoCapacityReachedError,
     DemoEntryExpiredError,
@@ -31,7 +33,8 @@ from app.services.auth import (
     resolve_authenticated_session,
     revoke_authenticated_session,
 )
-from tests.application import application_with_database, database_session_dependency
+from app.services.recipe_drafts import recipe_draft_detail_response
+from tests.application import application_with_database
 from tests.conftest import isolated_postgres_engine, make_alembic_config
 
 
@@ -201,9 +204,6 @@ def sandbox_api(sandbox_database: tuple[Engine, Settings]) -> Iterator[SandboxAp
         session.execute(delete(User))
     with application_with_database(engine, expire_on_commit=False) as application:
         application.dependency_overrides[get_settings] = lambda: settings
-        application.dependency_overrides[get_sandbox_admission_session] = (
-            database_session_dependency(engine)
-        )
         with TestClient(application, base_url="https://app.example.test") as client:
             yield SandboxApi(client, engine, settings)
 
@@ -345,6 +345,75 @@ def test_fresh_demo_rejects_previous_visitors_csrf_and_revoked_cookie(
         "/api/auth/session", headers={"Cookie": f"{AUTH_SESSION_COOKIE_NAME}={old_session}"}
     )
     assert replay.json() == {"status": "anonymous", "demo_available": True}
+
+
+@pytest.mark.parametrize("damage", ["missing_binding", "extended_lifetime"])
+def test_incomplete_or_extended_visitor_sessions_cannot_authorize_writes(
+    sandbox_api: SandboxApi, damage: str
+) -> None:
+    client = sandbox_api.client
+    headers = {"Origin": "https://app.example.test"}
+    entered = client.post(
+        "/api/auth/demo", json=entry_payload(sandbox_api.settings), headers=headers
+    )
+    assert entered.status_code == 200
+    csrf = client.cookies.get(AUTH_CSRF_COOKIE_NAME)
+    assert csrf
+    with Session(sandbox_api.engine) as session, session.begin():
+        if damage == "missing_binding":
+            session.execute(delete(SandboxVisitorEntry))
+        else:
+            stored = session.scalars(select(UserSession)).one()
+            stored.expires_at += timedelta(hours=1)
+
+    rejected = client.post(
+        "/api/recipe-drafts",
+        headers={**headers, "X-CSRF-Token": csrf, "Idempotency-Key": str(uuid4())},
+        json={"draft_kind": "original", "source_version_id": None},
+    )
+    assert rejected.status_code == 401
+    assert client.get("/api/auth/session").json() == {"status": "anonymous", "demo_available": True}
+    with Session(sandbox_api.engine) as session:
+        assert session.scalar(select(func.count()).select_from(RecipeDraft)) == 0
+
+
+def test_expiry_after_draft_flush_rolls_back_only_the_pending_write(
+    sandbox_api: SandboxApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = sandbox_api.client
+    headers = {"Origin": "https://app.example.test"}
+    entered = client.post(
+        "/api/auth/demo", json=entry_payload(sandbox_api.settings), headers=headers
+    )
+    assert entered.status_code == 200
+    csrf = client.cookies.get(AUTH_CSRF_COOKIE_NAME)
+    assert csrf
+    with Session(sandbox_api.engine) as session:
+        buckets_before = session.scalar(select(func.count()).select_from(AbuseRateLimitBucket))
+
+    deadline = sandbox_api.settings.sandbox.expires_at
+    assert deadline is not None
+
+    def expire_after_flush(draft: RecipeDraft) -> RecipeDraftDetailResponse:
+        result = recipe_draft_detail_response(draft)
+        monkeypatch.setattr(sandbox_admission, "utc_now", lambda: deadline)
+        return result
+
+    monkeypatch.setattr(recipe_drafts, "recipe_draft_detail_response", expire_after_flush)
+    response = client.post(
+        "/api/recipe-drafts",
+        headers={**headers, "X-CSRF-Token": csrf, "Idempotency-Key": str(uuid4())},
+        json={"draft_kind": "original", "source_version_id": None},
+    )
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "sandbox_unavailable"
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "Location" not in response.headers
+    with Session(sandbox_api.engine) as session:
+        assert session.scalar(select(func.count()).select_from(RecipeDraft)) == 0
+        buckets_after = session.scalar(select(func.count()).select_from(AbuseRateLimitBucket))
+        assert buckets_after is not None and buckets_before is not None
+        assert buckets_after > buckets_before
 
 
 def test_new_identity_does_not_bypass_network_entry_limits(sandbox_api: SandboxApi) -> None:

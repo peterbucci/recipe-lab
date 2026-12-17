@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 import app.api.sandbox as sandbox_api
 import app.services.sandbox as sandbox_service
 from app.api.dependencies import get_session
-from app.api.sandbox import get_sandbox_admission_session
 from app.core.config import Settings, get_settings
 from app.main import create_app
 from app.models import SandboxGeneration, User
@@ -181,9 +180,6 @@ def test_expired_sandbox_blocks_public_reads_writes_and_readiness_but_stays_live
     application = create_app()
     application.dependency_overrides[get_settings] = lambda: settings
     application.dependency_overrides[get_session] = fixed_session_dependency(db_session)
-    application.dependency_overrides[get_sandbox_admission_session] = fixed_session_dependency(
-        db_session
-    )
     monkeypatch.setattr(sandbox_api, "utc_now", lambda: END)
     with TestClient(application) as client:
         for method, path in (
@@ -203,6 +199,22 @@ def test_unbound_generation_blocks_content(db_session: Session) -> None:
         verify_active_generation(db_session, settings=sandbox_settings(), now=START)
 
 
+def test_expiry_during_admission_blocks_the_read(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = sandbox_settings()
+    _bind(db_session, settings)
+    application = create_app()
+    application.dependency_overrides[get_settings] = lambda: settings
+    application.dependency_overrides[get_session] = fixed_session_dependency(db_session)
+    times = iter([START, END])
+    monkeypatch.setattr(sandbox_api, "utc_now", lambda: next(times, END))
+    with TestClient(application) as client:
+        response = client.get("/api/auth/demo")
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "sandbox_unavailable"
+
+
 def test_sandbox_disables_research_recommendations_before_loading_history(
     db_session: Session,
     monkeypatch: pytest.MonkeyPatch,
@@ -214,9 +226,6 @@ def test_sandbox_disables_research_recommendations_before_loading_history(
     application = create_app()
     application.dependency_overrides[get_settings] = lambda: settings
     application.dependency_overrides[get_session] = fixed_session_dependency(db_session)
-    application.dependency_overrides[get_sandbox_admission_session] = fixed_session_dependency(
-        db_session
-    )
     monkeypatch.setattr(sandbox_api, "utc_now", lambda: START)
 
     def unexpected_history_read(*_args: object, **_kwargs: object) -> None:

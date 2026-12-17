@@ -162,6 +162,7 @@ def issue_sandbox_session(
             entry.generation_id != generation_id
             or stored.revoked_at is not None
             or stored.expires_at <= now
+            or stored.expires_at > sandbox.expires_at
             or stored.user.account_kind != ACCOUNT_KIND_MEMBER
             or stored.user.status != USER_STATUS_ACTIVE
             or stored.token_digest != token_digest(raw_session_token)
@@ -396,13 +397,17 @@ def resolve_authenticated_session(
         return None
     user = user_session.user
     entry = user_session.sandbox_entry
+    sandbox = (settings or get_settings()).sandbox
+    # An incomplete restore must never turn a missing visitor binding into a
+    # regular member session, or admit a regular account into the demo.
+    if sandbox.enabled != (entry is not None):
+        return None
     if entry is not None:
-        sandbox = (settings or get_settings()).sandbox
         if (
-            not sandbox.enabled
-            or entry.generation_id != sandbox.generation_id
+            entry.generation_id != sandbox.generation_id
             or sandbox.started_at is None
             or sandbox.expires_at is None
+            or user_session.expires_at > sandbox.expires_at
             or not sandbox.started_at <= now < sandbox.expires_at
         ):
             return None

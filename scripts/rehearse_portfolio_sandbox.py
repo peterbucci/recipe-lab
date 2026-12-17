@@ -23,8 +23,10 @@ import threading
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from http.cookiejar import CookieJar
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
@@ -65,7 +67,19 @@ TABLES = (
     "user_sessions",
     "sandbox_visitor_entries",
     "recipe_drafts",
+    "recipe_draft_ingredients",
+    "recipe_draft_instructions",
+    "recipe_lineages",
+    "recipes",
     "recipe_versions",
+    "recipe_editions",
+    "recipe_version_publications",
+    "recipe_version_ingredients",
+    "recipe_version_instructions",
+    "recipe_structural_fingerprints",
+    "recipe_duplicate_preflights",
+    "recipe_duplicate_candidates",
+    "recipe_duplicate_decisions",
     "recipe_saves",
     "recipe_ratings",
     "user_follows",
@@ -73,6 +87,8 @@ TABLES = (
     *PILOT_TABLES,
     "recipe_reports",
     "recipe_moderation_cases",
+    "recipe_moderation_audit_events",
+    "ingredients",
     "ingredient_catalog_requests",
     "ingredient_catalog_audit_events",
 )
@@ -215,6 +231,7 @@ def _https_proxy() -> Iterator[ssl.SSLContext]:
 class Visitor:
     def __init__(self, context: ssl.SSLContext) -> None:
         self.cookies = CookieJar()
+        self.entry_key = secrets.token_urlsafe(32)
         self.opener = build_opener(
             ProxyHandler({}), HTTPSHandler(context=context), HTTPCookieProcessor(self.cookies)
         )
@@ -227,6 +244,7 @@ class Visitor:
         body: object = None,
         expected: int = 200,
         cookie_header: str | None = None,
+        action_id: str | None = None,
     ) -> dict:
         require(path.startswith("/api/"), "Only local API routes may be requested.")
         headers = {"Accept": "application/json"}
@@ -237,11 +255,17 @@ class Visitor:
                 {
                     "Origin": ORIGIN,
                     "Content-Type": "application/json",
-                    "Idempotency-Key": str(uuid4()),
+                    "Idempotency-Key": action_id or str(uuid4()),
                 }
             )
-            csrf = next(
-                (cookie.value for cookie in self.cookies if cookie.name == "recipe_lab_csrf"), ""
+            # A replay must carry the original double-submit pair even after jar expiry.
+            csrf = (
+                SimpleCookie(cookie_header)["recipe_lab_csrf"].value
+                if cookie_header is not None
+                else next(
+                    (cookie.value for cookie in self.cookies if cookie.name == "recipe_lab_csrf"),
+                    "",
+                )
             )
             headers["X-CSRF-Token"] = csrf
         request = Request(
@@ -265,20 +289,28 @@ class Visitor:
     def enter(self, generation: sandbox.Generation) -> dict:
         available = self.request("/api/auth/demo")
         require(
-            available["generation_id"] == str(generation.identifier),
-            "Listener generation did not match.",
+            available["enabled"]
+            and available["generation_id"] == str(generation.identifier)
+            and datetime.fromisoformat(available["expires_at"]) == generation.expires_at,
+            "Listener generation or advertised deadline did not match.",
         )
         member = self.request(
             "/api/auth/demo",
             method="POST",
             body={
-                "entry_key": secrets.token_urlsafe(32),
+                "entry_key": self.entry_key,
                 "generation_id": str(generation.identifier),
             },
         )
         require(
             member["status"] == "authenticated" and member["temporary"],
             "Demo entry did not create a temporary member.",
+        )
+        require(
+            generation.started_at
+            < datetime.fromisoformat(member["expires_at"])
+            <= generation.expires_at,
+            "Temporary session expiry is outside the generation lifetime.",
         )
         require(
             not any(member["capabilities"].values()),
@@ -318,17 +350,31 @@ class Visitor:
 
 def _database_counts(generation: sandbox.Generation) -> dict:
     name = f"{generation.prefix}-db"
-    require(sandbox._owned_container(name, generation), "Owned database is missing.")
+    database_id = sandbox._owned_container_identifier(name, generation)
+    if database_id is None:
+        raise sandbox.SandboxOperationError("Owned database is missing.")
     fields = [f"'{table}', (SELECT count(*) FROM {table})" for table in TABLES]
-    fields.append(
-        "'seed_fingerprint', "
-        "(SELECT md5(string_agg(id::text, ',' ORDER BY id)) FROM recipe_versions)"
-    )
+    # Compare stable seed identities, publication topology and structural content.
+    # Do not include generated timestamps or the per-environment binding.
+    fields.append("""
+        'seed_fingerprint', (
+            SELECT md5(string_agg(
+                ROW(v.id, v.title, v.lineage_id, v.parent_version_id, e.recipe_id,
+                    e.edition_number, e.relation_kind, p.state,
+                    f.algorithm_version, f.digest)::text,
+                ',' ORDER BY v.id, f.algorithm_version
+            ))
+            FROM recipe_versions v
+            JOIN recipe_editions e ON e.recipe_version_id = v.id
+            JOIN recipe_version_publications p ON p.recipe_version_id = v.id
+            JOIN recipe_structural_fingerprints f ON f.recipe_version_id = v.id
+        )
+    """)
     sql = "BEGIN READ ONLY; SELECT json_build_object(" + ",".join(fields) + "); ROLLBACK;"
     output = sandbox.docker(
         [
             "exec",
-            name,
+            database_id,
             "psql",
             "--no-psqlrc",
             "-U",
@@ -434,79 +480,60 @@ def _verify_binding(generation: sandbox.Generation) -> None:
     sandbox.docker(["exec", name, *command])
 
 
-def _populate(generation: sandbox.Generation, context: ssl.SSLContext) -> tuple[Visitor, dict]:
-    alice, bob = Visitor(context), Visitor(context)
-    a, b = alice.enter(generation), bob.enter(generation)
-    require(a["user"]["id"] != b["user"]["id"], "Visitors shared an identity.")
-    handle = "rehearsal-" + uuid4().hex[:12]
-    alice.request(
-        "/api/auth/session/profile",
-        method="PATCH",
-        body={
-            "handle": handle,
-            "display_name": "Fictional rehearsal cook",
-            "description": "Synthetic reset evidence.",
-        },
+@dataclass(frozen=True, repr=False)
+class Publication:
+    """Keep a real, replayable publication request in memory only."""
+
+    draft_id: str
+    action_id: str
+    body: dict
+
+    def submit(self, visitor: Visitor, expected: int, cookie_header: str | None = None) -> dict:
+        return visitor.request(
+            f"/api/recipe-drafts/{self.draft_id}/publish",
+            method="POST",
+            expected=expected,
+            body=self.body,
+            action_id=self.action_id,
+            cookie_header=cookie_header,
+        )
+
+
+@dataclass(frozen=True, repr=False)
+class Visit:
+    user_id: str
+    handle: str
+    entry_key: str
+    cookie_header: str
+    version_id: str
+    published: Publication
+    pending: Publication
+    ingredient_request_id: str
+
+
+def _prepare_publication(
+    visitor: Visitor, document: dict, *, source_version_id: str | None = None
+) -> Publication:
+    source = (
+        {"draft_kind": "adaptation", "source_version_id": source_version_id}
+        if source_version_id
+        else {"draft_kind": "original"}
     )
-    private = alice.request(
-        "/api/recipe-drafts", method="POST", body={"draft_kind": "original"}, expected=201
-    )
-    alice.request(
-        f"/api/recipe-drafts/{private['id']}",
-        method="PUT",
-        body={"revision": private["revision"], "title": "Unpublished fictional reset note"},
-    )
-    bob.request(f"/api/recipe-drafts/{private['id']}", expected=404)
-    draft = alice.request(
-        "/api/recipe-drafts", method="POST", body={"draft_kind": "original"}, expected=201
-    )
-    ingredients = alice.request("/api/ingredients?q=pecan")["items"]
-    ingredient = next(item for item in ingredients if "pecan" in item["canonical_name"].lower())
-    unit = next(
-        item
-        for item in alice.request("/api/measurement-units?semantic=ingredient_amount")["items"]
-        if item["key"] == "g"
-    )
-    action = next(
-        item for item in alice.request("/api/cooking-action-types")["items"] if item["key"] == "mix"
-    )
-    saved = alice.request(
+    draft = visitor.request("/api/recipe-drafts", method="POST", body=source, expected=201)
+    saved = visitor.request(
         f"/api/recipe-drafts/{draft['id']}",
         method="PUT",
-        body={
-            "revision": draft["revision"],
-            "title": "Fictional reset recipe " + uuid4().hex[:8],
-            "servings": "2",
-            "ingredients": [
-                {
-                    "ref": "pecan",
-                    "selection": {
-                        "kind": "catalog",
-                        "ingredient_id": ingredient["id"],
-                        "display_name": ingredient["canonical_name"],
-                    },
-                    "measure": {"kind": "exact", "value": "137", "unit_id": unit["id"]},
-                }
-            ],
-            "instructions": [
-                {
-                    "ref": "mix",
-                    "text": "Mix the fictional ingredients.",
-                    "actions": [{"action_type_id": action["id"], "ingredient_refs": ["pecan"]}],
-                }
-            ],
-        },
+        body={"revision": draft["revision"], **document},
     )
-    evidence = alice.request(
+    evidence = visitor.request(
         f"/api/recipe-drafts/{draft['id']}/duplicate-preflights",
         method="POST",
         body={"revision": saved["revision"]},
         expected=201,
     )
-    published = alice.request(
-        f"/api/recipe-drafts/{draft['id']}/publish",
-        method="POST",
-        expected=201,
+    return Publication(
+        draft_id=draft["id"],
+        action_id=str(uuid4()),
         body={
             "revision": saved["revision"],
             "community_rules_accepted": True,
@@ -520,34 +547,199 @@ def _populate(generation: sandbox.Generation, context: ssl.SSLContext) -> tuple[
             },
         },
     )
-    recipe_id = published["recipe_version_id"]
-    alice.request(f"/api/recipes/{recipe_id}")
-    bob.request(f"/api/recipes/{recipe_id}/save", method="PUT", body={})
-    bob.request(f"/api/recipes/{recipe_id}/rating", method="PUT", body={"rating": 5})
-    bob.request(f"/api/cooks/{handle}/follow", method="PUT", body={})
-    bob.request(
-        f"/api/recipes/{recipe_id}/reports",
-        method="POST",
-        body={"reason": "other", "details": "Synthetic rehearsal report."},
-        expected=201,
-    )
-    request = alice.request(
-        "/api/ingredient-requests",
-        method="POST",
+
+
+def _populate(generation: sandbox.Generation, context: ssl.SSLContext) -> tuple[Visit, Visit]:
+    alice, bob = Visitor(context), Visitor(context)
+    a, b = alice.enter(generation), bob.enter(generation)
+    require(a["user"]["id"] != b["user"]["id"], "Visitors shared an identity.")
+    handle = "rehearsal-" + uuid4().hex[:12]
+    alice.request(
+        "/api/auth/session/profile",
+        method="PATCH",
         body={
-            "proposed_name": "Fictional rehearsal herb " + uuid4().hex[:8],
-            "context": "Synthetic reset evidence.",
+            "handle": handle,
+            "display_name": "Fictional rehearsal cook",
+            "description": "Synthetic reset evidence.",
         },
-        expected=201,
     )
-    alice.request(f"/api/ingredient-requests/{request['id']}")
-    alice.request(f"/api/cooks/{handle}")
-    return alice, {
-        "draft": private["id"],
-        "recipe": recipe_id,
-        "handle": handle,
-        "request": request["id"],
+    ingredients = alice.request("/api/ingredients?q=pecan")["items"]
+    ingredient = next(item for item in ingredients if "pecan" in item["canonical_name"].lower())
+    unit = next(
+        item
+        for item in alice.request("/api/measurement-units?semantic=ingredient_amount")["items"]
+        if item["key"] == "g"
+    )
+    action = next(
+        item for item in alice.request("/api/cooking-action-types")["items"] if item["key"] == "mix"
+    )
+    document = {
+        "servings": "2",
+        "ingredients": [
+            {
+                "ref": "pecan",
+                "selection": {
+                    "kind": "catalog",
+                    "ingredient_id": ingredient["id"],
+                    "display_name": ingredient["canonical_name"],
+                },
+                "measure": {"kind": "exact", "value": "137", "unit_id": unit["id"]},
+            }
+        ],
+        "instructions": [
+            {
+                "ref": "mix",
+                "text": "Mix the fictional ingredients.",
+                "actions": [{"action_type_id": action["id"], "ingredient_refs": ["pecan"]}],
+            }
+        ],
     }
+    original = _prepare_publication(alice, {**document, "title": "Fictional reset recipe"})
+    original_id = original.submit(alice, 201)["recipe_version_id"]
+    fork = _prepare_publication(
+        bob, {**document, "title": "Fictional adaptation"}, source_version_id=original_id
+    )
+    fork_id = fork.submit(bob, 201)["recipe_version_id"]
+    parent = bob.request(f"/api/recipes/{original_id}")
+    child = alice.request(f"/api/recipes/{fork_id}")
+    require(
+        parent["relation_kind"] == "original"
+        and child["relation_kind"] == "adaptation"
+        and child["parent_version_id"] == original_id
+        and child["recipe_id"] != parent["recipe_id"],
+        "A linked adaptation was not published.",
+    )
+
+    def record_visit(
+        visitor: Visitor,
+        other: Visitor,
+        published: Publication,
+        version_id: str,
+        other_version: str,
+    ) -> Visit:
+        user = visitor.request("/api/auth/session")["user"]
+        # Reuse the structure so the pending preflight also stores duplicate candidates.
+        pending = _prepare_publication(visitor, {**document, "title": "Unpublished reset note"})
+        visitor.request(f"/api/recipe-drafts/{pending.draft_id}")
+        other.request(f"/api/recipe-drafts/{pending.draft_id}", expected=404)
+        visitor.request(f"/api/recipes/{other_version}/save", method="PUT", body={})
+        visitor.request(f"/api/recipes/{other_version}/rating", method="PUT", body={"rating": 5})
+        visitor.request(
+            f"/api/recipes/{other_version}/reports",
+            method="POST",
+            body={"reason": "other", "details": "Synthetic rehearsal report."},
+            expected=201,
+        )
+        request = visitor.request(
+            "/api/ingredient-requests",
+            method="POST",
+            body={
+                "proposed_name": "Fictional rehearsal herb " + uuid4().hex[:8],
+                "context": "Synthetic reset evidence.",
+            },
+            expected=201,
+        )
+        visitor.request(f"/api/ingredient-requests/{request['id']}")
+        visitor.request(f"/api/cooks/{user['handle']}")
+        return Visit(
+            user_id=user["id"],
+            handle=user["handle"],
+            entry_key=visitor.entry_key,
+            cookie_header="; ".join(f"{cookie.name}={cookie.value}" for cookie in visitor.cookies),
+            version_id=version_id,
+            published=published,
+            pending=pending,
+            ingredient_request_id=request["id"],
+        )
+
+    bob.request(f"/api/cooks/{handle}/follow", method="PUT", body={})
+    return (
+        record_visit(alice, bob, original, original_id, fork_id),
+        record_visit(bob, alice, fork, fork_id, original_id),
+    )
+
+
+def _verify_populated(baseline: dict, populated: dict) -> None:
+    require(
+        all(baseline[table] == populated[table] == 0 for table in PILOT_TABLES),
+        "The portfolio sandbox retained recommendation pilot data.",
+    )
+    for table, minimum in {
+        "users": 2,
+        "user_sessions": 2,
+        "sandbox_visitor_entries": 2,
+        "recipe_drafts": 4,
+        "recipes": 2,
+        "recipe_versions": 2,
+        "recipe_editions": 2,
+        "recipe_version_publications": 2,
+        "recipe_structural_fingerprints": 2,
+        "recipe_duplicate_preflights": 4,
+        "recipe_duplicate_candidates": 2,
+        "recipe_duplicate_decisions": 1,
+        "recipe_saves": 2,
+        "recipe_ratings": 2,
+        "preference_events": 5,
+        "user_follows": 1,
+        "recipe_reports": 2,
+        "recipe_moderation_cases": 2,
+        "ingredient_catalog_requests": 2,
+        "ingredient_catalog_audit_events": 2,
+    }.items():
+        require(
+            populated[table] >= baseline[table] + minimum,
+            f"Synthetic domain evidence was not persisted in {table}.",
+        )
+
+
+def _verify_reset(
+    first: sandbox.Generation,
+    second: sandbox.Generation,
+    context: ssl.SSLContext,
+    baseline: dict,
+    visits: tuple[Visit, Visit],
+) -> None:
+    require(
+        first.identifier != second.identifier and _database_counts(second) == baseline,
+        "The replacement did not match clean reviewed seed state.",
+    )
+    for visit in visits:
+        stale = Visitor(context)
+        require(
+            stale.request("/api/auth/session", cookie_header=visit.cookie_header)["status"]
+            == "anonymous",
+            "An old cookie authenticated in the replacement.",
+        )
+        stale.request(
+            f"/api/recipe-drafts/{visit.pending.draft_id}",
+            cookie_header=visit.cookie_header,
+            expected=401,
+        )
+        for publication in (visit.published, visit.pending):
+            publication.submit(stale, 401, visit.cookie_header)
+        retry = stale.request(
+            "/api/auth/demo",
+            method="POST",
+            body={"entry_key": visit.entry_key, "generation_id": str(first.identifier)},
+            expected=409,
+        )
+        require(retry["error"]["code"] == "demo_generation_changed", "Stale entry was not refused.")
+        stale.request(f"/api/recipes/{visit.version_id}", expected=404)
+        stale.request(f"/api/cooks/{visit.handle}", expected=404)
+
+    require(_database_counts(second) == baseline, "Stale requests changed the replacement.")
+    fresh = Visitor(context)
+    member = fresh.enter(second)
+    require(
+        all(member["user"]["id"] != visit.user_id for visit in visits),
+        "The replacement reused a visitor identity.",
+    )
+    for visit in visits:
+        fresh.request(f"/api/recipe-drafts/{visit.pending.draft_id}", expected=404)
+        fresh.request(f"/api/ingredient-requests/{visit.ingredient_request_id}", expected=404)
+        for publication in (visit.published, visit.pending):
+            publication.submit(fresh, 404)
+    fresh.verify_rendered_seeds()
 
 
 def _verify_private_backend_status(
@@ -673,29 +865,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             Visitor(context).verify_rendered_seeds()
             _verify_binding(first)
-            visitor, identifiers = _populate(first, context)
-            old_cookie = "; ".join(f"{cookie.name}={cookie.value}" for cookie in visitor.cookies)
-            populated = _database_counts(first)
-            require(
-                all(baseline[table] == populated[table] == 0 for table in PILOT_TABLES),
-                "The portfolio sandbox retained recommendation pilot data.",
-            )
-            for table in (
-                "recipe_saves",
-                "recipe_ratings",
-                "user_follows",
-                "recipe_reports",
-                "ingredient_catalog_requests",
-            ):
-                require(
-                    populated[table] > baseline[table],
-                    "Synthetic domain evidence was not persisted.",
-                )
+            visits = _populate(first, context)
+            _verify_populated(baseline, _database_counts(first))
             print(
                 "PASS: isolated generation, Secure cookies, real workflows and memory-only storage",
                 flush=True,
             )
-            _deadline(first, visitor)
+            _deadline(first, Visitor(context))
             print(
                 "PASS: database self-deadline removed storage without a host supervisor; "
                 "API failed closed.",
@@ -704,23 +880,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             sandbox.destroy_generation(first)
             _removed(first)
             second = start()
-            require(
-                _database_counts(second) == baseline,
-                "The replacement did not match clean reviewed seed state.",
-            )
-            require(
-                visitor.request("/api/auth/session", cookie_header=old_cookie)["status"]
-                == "anonymous",
-                "An old cookie authenticated in the replacement.",
-            )
-            visitor.request(f"/api/recipe-drafts/{identifiers['draft']}", expected=401)
-            visitor.request(f"/api/recipes/{identifiers['recipe']}", expected=404)
-            visitor.request(f"/api/cooks/{identifiers['handle']}", expected=404)
-            fresh = Visitor(context)
-            fresh.enter(second)
-            fresh.request(f"/api/recipe-drafts/{identifiers['draft']}", expected=404)
-            fresh.request(f"/api/ingredient-requests/{identifiers['request']}", expected=404)
-            fresh.verify_rendered_seeds()
+            _verify_reset(first, second, context, baseline, visits)
             print(
                 "PASS: fresh generation restored seeds and entry; "
                 "old identities and synthetic domain records did not carry over.",

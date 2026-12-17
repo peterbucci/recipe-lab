@@ -43,6 +43,10 @@ HEARTBEAT_TTL_SECONDS = 30
 CLEANUP_RETRY_ATTEMPTS = 40
 CLEANUP_RETRY_INTERVAL_SECONDS = 0.25
 CLEANUP_TIMEOUT_SECONDS = 10
+DISPOSAL_PROOF_SECONDS = 60
+ABUSE_WINDOW_SECONDS = 60
+DATABASE_PATH = "/var/lib/postgresql/data"
+DATABASE_USER = "recipe_lab_sandbox"
 HEARTBEAT_CONTAINER_PATH = "/run/recipe-lab-supervisor/heartbeat"
 HEARTBEAT_PATH_ENV = "SANDBOX_SUPERVISOR_HEARTBEAT_PATH"
 HEARTBEAT_TTL_ENV = "SANDBOX_SUPERVISOR_HEARTBEAT_TTL_SECONDS"
@@ -57,7 +61,8 @@ DATABASE_DEADLINE_COMMAND = (
     "remaining=$((SANDBOX_EXPIRES_EPOCH - $(date +%s))); "
     '[ "$remaining" -gt 0 ] || exit 1; '
     "docker-entrypoint.sh postgres -c logging_collector=off -c log_statement=none "
-    "-c log_min_duration_statement=-1 -c archive_mode=off -c max_wal_senders=0 & "
+    "-c log_min_duration_statement=-1 -c archive_mode=off -c max_wal_senders=0 "
+    "-c max_replication_slots=0 & "
     "database_pid=$!; "
     '(sleep "$remaining"; kill -KILL "$database_pid" 2>/dev/null) & '
     'wait "$database_pid"'
@@ -68,7 +73,11 @@ class SandboxOperationError(RuntimeError):
     pass
 
 
-class SandboxOwnershipError(SandboxOperationError):
+class SandboxVerificationError(SandboxOperationError):
+    """The supervisor cannot prove isolation, seed integrity or disposal."""
+
+
+class SandboxOwnershipError(SandboxVerificationError):
     pass
 
 
@@ -449,11 +458,40 @@ def _inspect_labeled_resources(kind: str) -> list[dict[str, object]]:
     return metadata
 
 
+def _validate_disposable_database(metadata: dict, identifier: UUID) -> int:
+    """Check the actual Docker storage and database binding, including on restart."""
+    try:
+        config = metadata["Config"]
+        host = metadata["HostConfig"]
+        env = dict(item.split("=", 1) for item in config["Env"])
+        expires = int(env["SANDBOX_EXPIRES_EPOCH"])
+        safe = (
+            env["POSTGRES_DB"] == f"recipe_lab_sandbox_{identifier.hex}"
+            and env["POSTGRES_USER"] == DATABASE_USER
+            and env["PGDATA"] == DATABASE_PATH
+            and bool(env["POSTGRES_PASSWORD"])
+            and host["AutoRemove"] is True
+            and host["RestartPolicy"]["Name"] == "no"
+            and host["LogConfig"]["Type"] == "none"
+            and host["Memory"] > 0
+            and host["MemorySwap"] == host["Memory"]
+            and not host.get("PortBindings")
+            and DATABASE_PATH in host["Tmpfs"]
+            and all(mount["Type"] == "tmpfs" for mount in metadata["Mounts"])
+        )
+    except (AttributeError, KeyError, TypeError, ValueError):
+        safe = False
+    if not safe:
+        raise SandboxOwnershipError("Disposable database storage could not be verified.")
+    return expires
+
+
 def reconcile_orphaned_generations() -> int:
     """Remove fully validated resources left by an earlier supervisor process."""
 
     generations: set[UUID] = set()
     resource_names: set[str] = set()
+    deadlines: list[int] = []
     for metadata in _inspect_labeled_resources("container"):
         name = metadata.get("Name")
         labels = metadata.get("Config", {})
@@ -462,6 +500,8 @@ def reconcile_orphaned_generations() -> int:
         identifier = _identifier_from_resource(name, label, CONTAINER_NAME)
         if not isinstance(name, str) or name in resource_names:
             raise SandboxOperationError("Sandbox resource ownership could not be verified.")
+        if name.endswith("-db"):
+            deadlines.append(_validate_disposable_database(metadata, identifier))
         resource_names.add(name)
         generations.add(identifier)
     for metadata in _inspect_labeled_resources("network"):
@@ -478,6 +518,8 @@ def reconcile_orphaned_generations() -> int:
     now = datetime.now(UTC)
     for identifier in sorted(generations, key=str):
         destroy_generation(Generation(identifier, now, now))
+    if any(now.timestamp() >= deadline for deadline in deadlines):
+        raise SandboxVerificationError("A database survived its disposal deadline.")
     return len(generations)
 
 
@@ -510,6 +552,13 @@ def _validate_owned_container_identifier(
         or labels.get(LABEL) != str(generation.identifier)
     ):
         raise SandboxOwnershipError("Sandbox resource ownership could not be verified.")
+    if name == f"{generation.prefix}-db":
+        expires = _validate_disposable_database(record, generation.identifier)
+        # Reconciled orphans have no in-process clock binding.
+        if generation.started_at < generation.expires_at and expires != int(
+            generation.expires_at.timestamp()
+        ):
+            raise SandboxOwnershipError("Database deadline mismatch.")
 
 
 def _owned_container_identifier(name: str, generation: Generation) -> str | None:
@@ -605,6 +654,27 @@ def destroy_generation(generation: Generation) -> None:
         _remove_owned_resource("container", name, generation)
     for name in (f"{generation.prefix}-ingress", generation.prefix):
         _remove_owned_resource("network", name, generation)
+
+
+def _confirm_disposal() -> None:
+    # Exact-name removal alone misses renamed containers or unexpected volumes.
+    # No volume is ever removed by this tool, even if it carries our label.
+    for kind in ("container", "network", "volume"):
+        args = [kind, "ls", "--quiet", "--filter", f"label={LABEL}"]
+        if kind == "container":
+            args.append("--all")
+        if docker(args, timeout=CLEANUP_TIMEOUT_SECONDS):
+            raise SandboxVerificationError("Sandbox resources remain after cleanup.")
+
+
+def _wait_for_fresh_abuse_window() -> None:
+    # The API uses fixed UTC windows. Even after a restart, wait until every
+    # previous bucket has expired without copying identifiers to the next DB.
+    now = time.time()
+    boundary = now - now % ABUSE_WINDOW_SECONDS + ABUSE_WINDOW_SECONDS
+    time.sleep(boundary - now)
+    if time.time() < boundary:
+        raise SandboxOperationError("The abuse window has not expired.")
 
 
 def _container_arguments(generation: Generation, role: str) -> list[str]:
@@ -732,17 +802,20 @@ def start_generation(
             raise SandboxOperationError("Use exact verified immutable runtime image IDs.")
         if docker(["image", "inspect", "--format", "{{.Id}}", image_id]) != image_id:
             raise SandboxOperationError("An image identity did not match.")
-    remaining = int((generation.expires_at - datetime.now(UTC)).total_seconds())
-    if remaining <= 0 or generation.expires_at - generation.started_at > timedelta(hours=24):
+    now = datetime.now(UTC)
+    if (
+        not generation.started_at <= now < generation.expires_at
+        or generation.expires_at - generation.started_at > timedelta(hours=24)
+    ):
         raise SandboxOperationError("The generation lifetime is invalid.")
 
     password = secrets.token_urlsafe(32)
     signal_secret = secrets.token_urlsafe(48)
     database_environment = {
-        "POSTGRES_USER": "recipe_lab_sandbox",
+        "POSTGRES_USER": DATABASE_USER,
         "POSTGRES_PASSWORD": password,
         "POSTGRES_DB": generation.database_name,
-        "PGDATA": "/var/lib/postgresql/data",
+        "PGDATA": DATABASE_PATH,
         "SANDBOX_EXPIRES_EPOCH": str(int(generation.expires_at.timestamp())),
     }
     backend_environment = {
@@ -754,6 +827,7 @@ def start_generation(
         "AUTH_ALLOWED_ORIGINS": origin,
         "CORS_ORIGINS": origin,
         "ABUSE_RATE_LIMIT_SECRET": secrets.token_urlsafe(48),
+        "ABUSE_RATE_LIMIT_WINDOW_SECONDS": str(ABUSE_WINDOW_SECONDS),
         "INTERNAL_NETWORK_SIGNAL_SECRET": signal_secret,
         "SANDBOX_ENABLED": "true",
         "SANDBOX_GENERATION_ID": str(generation.identifier),
@@ -776,7 +850,7 @@ def start_generation(
             *_container_arguments(generation, "db"),
             "--detach",
             "--tmpfs",
-            "/var/lib/postgresql/data:rw,nosuid,noexec,size=512m",
+            f"{DATABASE_PATH}:rw,nosuid,noexec,size=512m",
             *_environment_arguments(database_environment),
             "--entrypoint",
             "/bin/sh",
@@ -786,15 +860,20 @@ def start_generation(
         ],
         environment=database_environment,
     )
+    database_id = _owned_container_identifier(f"{generation.prefix}-db", generation)
+    if database_id is None:
+        raise SandboxVerificationError("The new database is not owned.")
     for attempt in range(60):
         try:
             docker(
                 [
                     "exec",
-                    f"{generation.prefix}-db",
+                    database_id,
                     "pg_isready",
+                    "-h",
+                    "127.0.0.1",
                     "-U",
-                    "recipe_lab_sandbox",
+                    DATABASE_USER,
                     "-d",
                     generation.database_name,
                 ]
@@ -809,20 +888,23 @@ def start_generation(
         "python -m alembic upgrade head && "
         f"python -m app.sandbox initialize --expected-database-name {generation.database_name} && "
         "python -m app.seeds load && "
-        f"python -m app.sandbox verify --expected-database-name {generation.database_name}"
+        f"python -m app.sandbox verify-clean --expected-database-name {generation.database_name}"
     )
-    docker(
-        [
-            *_container_arguments(generation, "initialize"),
-            *_environment_arguments(backend_environment),
-            "--entrypoint",
-            "/bin/sh",
-            backend_image,
-            "-c",
-            initialize,
-        ],
-        environment=backend_environment,
-    )
+    try:
+        docker(
+            [
+                *_container_arguments(generation, "initialize"),
+                *_environment_arguments(backend_environment),
+                "--entrypoint",
+                "/bin/sh",
+                backend_image,
+                "-c",
+                initialize,
+            ],
+            environment=backend_environment,
+        )
+    except SandboxOperationError:
+        raise SandboxVerificationError("Clean sandbox startup was not verified.") from None
     docker(
         [
             *_container_arguments(generation, "backend"),
@@ -875,6 +957,8 @@ def start_generation(
     )
     if heartbeat is not None:
         heartbeat.refresh()
+    if datetime.now(UTC) >= generation.expires_at:
+        raise SandboxVerificationError("Generation expired before listener startup.")
     docker(
         [
             *_container_arguments(generation, "frontend"),
@@ -1023,6 +1107,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return FAIL_STOP_EXIT_CODE
             try:
                 orphan_count = reconcile_orphaned_generations()
+                _confirm_disposal()
             except BaseException:  # noqa: BLE001 - reconciliation is fail-stop
                 _mark_fail_stop(fail_stop_path)
                 print(
@@ -1040,7 +1125,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
 
             while True:
-                started_at = datetime.now(UTC)
+                _wait_for_fresh_abuse_window()
+                started_at = datetime.now(UTC).replace(microsecond=0)
                 generation = Generation(
                     uuid4(),
                     started_at,
@@ -1049,6 +1135,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 generation_error: BaseException | None = None
                 heartbeat: SupervisorHeartbeat | None = None
                 try:
+                    print(
+                        f"sandbox_generation_start expires_at={generation.expires_at.isoformat()}",
+                        flush=True,
+                    )
                     heartbeat = SupervisorHeartbeat.create(
                         arguments.heartbeat_directory, generation
                     )
@@ -1085,6 +1175,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cleanup_error = False
                 try:
                     destroy_generation(generation)
+                    _confirm_disposal()
+                    if datetime.now(UTC) > generation.expires_at + timedelta(
+                        seconds=DISPOSAL_PROOF_SECONDS
+                    ):
+                        raise SandboxVerificationError("Overdue disposal confirmation.")
                 except BaseException:  # noqa: BLE001 - cleanup is fail-stop
                     cleanup_error = True
                 if heartbeat_error or cleanup_error:
@@ -1097,6 +1192,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                     )
                     return FAIL_STOP_EXIT_CODE
 
+                print(
+                    f"sandbox_generation_disposed expires_at={generation.expires_at.isoformat()}",
+                    flush=True,
+                )
+                if isinstance(generation_error, SandboxVerificationError):
+                    _mark_fail_stop(fail_stop_path)
+                    print(
+                        "Portfolio sandbox is fail-stopped because generation verification "
+                        "failed. Review isolation and seed integrity before restarting.",
+                        file=sys.stderr,
+                    )
+                    return FAIL_STOP_EXIT_CODE
                 if isinstance(generation_error, KeyboardInterrupt):
                     return 0
                 if generation_error is not None:

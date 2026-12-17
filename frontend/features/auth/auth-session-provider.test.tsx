@@ -67,11 +67,54 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   document.cookie = `${CSRF_COOKIE_NAME}=; Max-Age=0; Path=/`;
   vi.restoreAllMocks();
 });
 
 describe("AuthSessionProvider", () => {
+  it("expires an idle demo at its deadline and ignores late refresh and save completions", async () => {
+    vi.useFakeTimers({ now: new Date("2026-09-17T11:59:59Z") });
+    document.cookie = `${CSRF_COOKIE_NAME}=visitor; Path=/`;
+    const refresh = deferred<AuthSession>();
+    fetchAuthSessionMock.mockReturnValueOnce(refresh.promise);
+    render(
+      <AuthSessionProvider initialSession={{ ...alice, temporary: true, expires_at: "2026-09-17T12:00:00Z" }}>
+        <SessionProbe />
+        <SessionRecoveryNotice />
+        <input aria-label="Recipe title" defaultValue="Unsaved recipe" />
+      </AuthSessionProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    act(() => { vi.advanceTimersByTime(999); });
+    expect(screen.queryByRole("alert")).toBeNull();
+    act(() => { vi.advanceTimersByTime(1); });
+    act(() => { vi.advanceTimersByTime(0); });
+    expect(screen.getByRole("alert", { name: "Your demo visit has ended." })).toHaveFocus();
+    expect(screen.getByLabelText("Recipe title")).toHaveValue("Unsaved recipe");
+    expect(fetchAuthSessionMock.mock.calls[0][0]?.aborted).toBe(true);
+    await act(async () => refresh.resolve(bob));
+    fireEvent.click(screen.getByRole("button", { name: "Complete Alice save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(fetchAuthSessionMock).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("session-state")).toHaveTextContent("ready:alice-id");
+    expect(screen.getByTestId("session-expired")).toHaveTextContent("true");
+    act(() => { expect(() => memberMutationHeaders()).toThrow(); });
+  });
+
+  it("does not attach a replacement visitor to an old tab on refresh", async () => {
+    fetchAuthSessionMock.mockResolvedValueOnce({ ...bob, temporary: true });
+    render(
+      <AuthSessionProvider initialSession={{ ...alice, temporary: true }}>
+        <SessionProbe />
+        <SessionRecoveryNotice />
+      </AuthSessionProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your demo visit has ended");
+    expect(screen.getByTestId("session-state")).toHaveTextContent("ready:alice-id");
+  });
+
   it("ignores a member save that belongs to the account replaced by a fresh visit", () => {
     render(<AuthSessionProvider initialSession={alice}><SessionProbe /></AuthSessionProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Replace" }));

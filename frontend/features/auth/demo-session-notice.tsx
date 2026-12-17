@@ -15,7 +15,7 @@ export function DemoSessionNotice() {
     >
       <div className="session-recovery__inner">
         <p>Demo account · Published work is public · Don’t enter personal or sensitive information
-          {state.session.expires_at ? <> · Resets by <time dateTime={state.session.expires_at}>{formatDemoExpiry(state.session.expires_at)}</time></> : null}
+          {state.session.expires_at ? <> · Visit ends by <time dateTime={state.session.expires_at}>{formatDemoExpiry(state.session.expires_at)}</time></> : null}
           {" · "}<GuardedLink href={DEMO_SESSION_DETAILS_PATH}>View details</GuardedLink>
         </p>
       </div>

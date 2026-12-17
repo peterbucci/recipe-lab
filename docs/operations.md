@@ -173,6 +173,8 @@ The public origin must use HTTPS. The frontend binds to loopback by default. A r
 
 ### Generation lifecycle
 
+The hosted supervisor starts the 86,400-second clock **before** bootstrapping each generation. Everyone shares its UTC deadline. A visitor joining 20 minutes before reset has at most 20 minutes, even if they sign in again. Operators can end a generation sooner.
+
 Each sandbox generation has:
 
 - an immutable UUID;
@@ -183,7 +185,7 @@ Each sandbox generation has:
 - a separate frontend ingress bridge; and
 - a new PostgreSQL database stored entirely on size-bounded tmpfs.
 
-The sandbox has no database volume, backup, replica, archive, or dump.
+The sandbox has no database volume, backup, replica, archive, or dump. On startup and after each verified cleanup, the supervisor waits until the next UTC minute boundary (up to 60 seconds) before creating a generation. This prevents a replacement from granting another allowance inside the same fixed rate-limit window. Entry and publication stay unavailable during cleanup, this wait and initialization.
 
 Startup is fail-closed:
 
@@ -191,7 +193,7 @@ Startup is fail-closed:
 2. apply migrations;
 3. bind the generation identity/deadline;
 4. load demo data;
-5. verify the binding;
+5. verify the binding, disposable storage and expected seed state, including derived records;
 6. wait for backend readiness;
 7. expose the frontend listener.
 
@@ -202,7 +204,7 @@ Cleanup runs in the opposite direction:
 3. remove the database;
 4. remove only resources whose exact names and ownership labels match the generation.
 
-If cleanup fails, the supervisor stops instead of opening another generation.
+PostgreSQL also has its own deadline inside the container. The supervisor has 60 seconds after expiry to **confirm** disposal. This adds no serving time. Failed verification or uncertain cleanup requires operator review before another generation may open.
 
 Never replace this with a broad Docker cleanup command.
 
@@ -210,9 +212,27 @@ Never replace this with a broad Docker cleanup command.
 
 Replacing a sandbox means ending the current generation and creating a new one. Do not extend an existing generation's deadline or bind an old database to a new generation.
 
+### Sandbox retention
+
+In this table, **reset** means the earlier of operator disposal and the shared deadline, at most 24 hours after generation creation. The limits cover the disposable sandbox only. The ordinary cookbook retains its existing recovery and account-deletion policy.
+
+| Data or copy | Access and maximum lifetime |
+| --- | --- |
+| Visitor accounts, profile fields, entry retry bindings, sessions and CSRF | Sign-out revokes access immediately. A session expires by the shared deadline. An early reset invalidates even unexpired cookies. Account and session rows disappear at reset. No provider identity is created. |
+| Private drafts and their revisions, duplicate checks, pending submissions and retry records | Owner access under normal product permissions. Discard all rows at reset, including unfinished work. |
+| Public recipes, editions, forks, attribution, publication records, fingerprints and indexes | Public visibility follows the existing publication rules. Immutable history and derived data disappear with the database at reset. Recreate only the reviewed seeds. |
+| Saves, ratings, follows, transactional preference events, ingredient requests and catalog changes | Ordinary visibility and ownership rules apply until reset. No recommendation tracking, research export or model training. |
+| Reports, moderation cases, catalog and moderation audit records, abuse buckets | Existing restricted permissions apply. Counters enforce fixed 60-second windows. Remaining rows, including old counters, disappear at reset. |
+| Database files, write-ahead log, temporary files and in-process caches | Generation-local memory only, discarded at reset. No host swap, persistent volumes, replicas, snapshots, backups, crash dumps or restore of visitor data. |
+| Request logs, traces, session replay, uploads, external indexes, shared caches and exports | Zero retained visitor copies. Disable these sinks. Serve visitor responses with `no-store` and bypass CDN caching. The one-second readiness cache contains only health status. |
+
+The only cross-reset throttle is an aggregate proxy bucket with a constant key. It contains no visitor identifier or content. Keep operational alerts, service status and release evidence free of visitor data. Reset cannot erase text already displayed in a visitor's tab or copies another person made of public material.
+
+Follow the [early reset and disposal procedure](portfolio-sandbox-deployment.md#early-reset-and-disposal) for an incident or a provider copy outside these limits.
+
 ### Sandbox rehearsal
 
-Exercise expiry and replacement locally with:
+The automated release rehearsal runs the scanned candidate images with a two-minute deadline for each test environment. To repeat the check locally with the default four-minute deadline, run
 
 ```powershell
 python -m scripts.rehearse_portfolio_sandbox `
@@ -220,7 +240,7 @@ python -m scripts.rehearse_portfolio_sandbox `
   --frontend-image $frontendImage
 ```
 
-The rehearsal creates temporary TLS used only by its own client, exercises two independent visitors and normal product workflows, waits for expiration, and then verifies that a clean second generation cannot recover the previous generation's cookies or content.
+The rehearsal uses temporary loopback TLS. It exercises two independent visitors, private drafts, original and forked publications, interactions and reports. After expiry it checks the replacement against the clean catalog and derived records, then replays old credentials and requests to verify that earlier work cannot be resumed.
 
 Before routing real public traffic, separately verify host/platform behavior such as:
 

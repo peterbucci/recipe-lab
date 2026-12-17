@@ -345,6 +345,14 @@ destination.chmod(0o600)
 PY
 reload_environment
 
+section 'Verify demo expiry and clean replacement with the scanned candidate images'
+# Run before the community harness binds port 3100. The disposable databases
+# use their own private networks, credentials and independent expiry timers.
+python -m scripts.rehearse_portfolio_sandbox \
+  --backend-image "$candidate_backend_id" \
+  --frontend-image "$candidate_frontend_id" \
+  --lifetime-seconds 120
+
 section 'Rehearse fresh, upgraded, and failed migrations'
 (
   cd backend

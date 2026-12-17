@@ -4,6 +4,9 @@ ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.12.6@sha256:88bc6eb1ccd4b82efd0e1b530caffabd
 FROM ${UV_IMAGE} AS uv
 FROM ${PYTHON_IMAGE} AS python-base
 
+# Keep the Alpine 3.25 SQLite security fix pinned until the Python base includes it.
+RUN apk add --no-cache sqlite-libs=3.54.1-r1
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
