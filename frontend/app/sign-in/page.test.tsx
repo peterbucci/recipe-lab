@@ -18,7 +18,10 @@ beforeEach(() => {
   nextMocks.refresh.mockReset();
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ enabled: false })));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("SignInPage", () => {
   it("keeps anonymous browsing available without duplicating sign-in promotion", async () => {
@@ -81,6 +84,7 @@ describe("SignInPage", () => {
   });
 
   it("presents the temporary account experience when the portfolio demo is enabled", async () => {
+    vi.setSystemTime(new Date("2026-09-20T18:42:37Z"));
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(

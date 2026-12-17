@@ -54,6 +54,16 @@ def test_release_rehearsal_tracks_every_portfolio_supervisor_boundary() -> None:
         assert workflow.count(f"- {path}") == 2
 
 
+def test_release_rehearses_expiry_with_scanned_images_before_community_startup() -> None:
+    script = (REPOSITORY / "scripts" / "run_release_rehearsal.sh").read_text(encoding="utf-8")
+    check = script.index("python -m scripts.rehearse_portfolio_sandbox")
+    assert script.index("scan_image \\\n  rollback_frontend") < check
+    assert check < script.index("section 'Start isolated identity and application services'")
+    command = script[check:].split("\n\n", 1)[0]
+    assert '--backend-image "$candidate_backend_id"' in command
+    assert '--frontend-image "$candidate_frontend_id"' in command
+
+
 def test_host_service_preserves_the_fail_stop_and_proxy_boundaries() -> None:
     unit = UNIT.read_text(encoding="utf-8")
     environment = ENVIRONMENT.read_text(encoding="utf-8")

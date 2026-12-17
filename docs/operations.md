@@ -232,7 +232,7 @@ Follow the [early reset and disposal procedure](portfolio-sandbox-deployment.md#
 
 ### Sandbox rehearsal
 
-Exercise expiry and replacement locally with:
+The automated release rehearsal runs the scanned candidate images with a two-minute deadline for each test environment. To repeat the check locally with the default four-minute deadline, run
 
 ```powershell
 python -m scripts.rehearse_portfolio_sandbox `
