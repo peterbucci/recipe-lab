@@ -307,7 +307,19 @@ Pushes to `main`, scheduled runs, and manual full runs add the heavier verificat
 
 The stable aggregate repository check is `Repository quality`. Full-only jobs may be skipped when their tier is not active; failures and cancellations do not count as a successful skip.
 
-The separate release-rehearsal workflow verifies deployment and recovery concerns that are intentionally outside ordinary pull-request testing. See [Recovery](reference/recovery.md) for those procedures.
+The separate release rehearsal verifies production images, the [container reset cycle](operations.md#sandbox-rehearsal) and the persistent community's [recovery procedures](reference/recovery.md).
+
+### Portfolio sandbox checks
+
+Use the existing gates together. Each answers a different question.
+
+| Check | Evidence |
+| --- | --- |
+| PostgreSQL tests in `backend/tests/test_sandbox_*.py` | Entry retries, capacity, rate-limit recovery, ownership, staff denials, expiry, clean seeds and disabled recommendation collection. |
+| `python -m scripts.run_sandbox_acceptance` in the Linux MVP acceptance job | A fresh, verified database and built frontend. The browser uses real entry, published recipes, private drafts and unsaved changes. Only a known test filename and coordinates may be reported from a browser failure. |
+| Release rehearsal | The scanned images run over loopback TLS. Schema 2 of the rehearsal's `release-evidence.json` binds the sandbox result to both image IDs and records its test lifetime. Hosted controls remain unverified. |
+
+For each [certification review](sandbox-certification.md), use the full CI and release rehearsal results for the same merged commit. A branch run can demonstrate a fix while the full merged checks remain outstanding.
 
 ## Test artifacts and privacy
 

@@ -159,6 +159,20 @@ If recent authentication is no longer sufficient, the frontend sends the member 
 
 ---
 
+# Portfolio sandbox
+
+The [sandbox supervisor](../operations.md#portfolio-sandbox) supplies the backend settings for one disposable database. Keep OIDC disabled. The frontend reads availability and the shared deadline from `GET /api/auth/demo`.
+
+| Setting | Meaning |
+| --- | --- |
+| `SANDBOX_ENABLED` | Defaults to false. Enabling it requires a dedicated database whose name starts with `recipe_lab_sandbox_`. The backend rejects this prefix outside sandbox mode. |
+| `SANDBOX_GENERATION_ID` | Fresh UUID matching the database's immutable lifetime record. |
+| `SANDBOX_STARTED_AT`, `SANDBOX_EXPIRES_AT` | Both timestamps require a UTC offset. The deadline must fall after startup and within 24 hours of it. Each visit ends by the earlier of the session limit and this shared deadline. |
+| `SANDBOX_CONTACT_URL` | Public HTTPS contact page or direct `mailto:` address shown to visitors. |
+| `SANDBOX_ENTRY_GLOBAL_LIMIT` | Defaults to 1,000 entries per generation. The allowed range is 1 to 10,000. Signing out does not return a slot. Network limits also apply. |
+
+---
+
 # Hosted OpenID Connect
 
 Recipe Lab uses generic hosted OpenID Connect Authorization Code + PKCE.
@@ -724,7 +738,7 @@ SANDBOX_SUPERVISOR_HEARTBEAT_TTL_SECONDS=30
 
 Other deployment classes leave both settings unset.
 
-A deployment that supports member sign-in must also provide a valid OIDC configuration:
+A deployment that supports persistent member sign-in must also provide a valid OIDC configuration:
 
 ```text
 OIDC_ISSUER
@@ -793,6 +807,7 @@ A setting that is unused by the current product may still be part of a supported
 | OIDC                    | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`, `OIDC_SCOPES`, `OIDC_ALLOWED_SIGNING_ALGORITHMS`, `OIDC_LOGIN_TTL_SECONDS`, `OIDC_HTTP_TIMEOUT_SECONDS`, `OIDC_CLOCK_SKEW_SECONDS` |
 | Abuse/network           | `ABUSE_RATE_LIMIT_SECRET`, `INTERNAL_NETWORK_SIGNAL_SECRET`, `INTERNAL_NETWORK_SIGNAL_TTL_SECONDS`, `ABUSE_RATE_LIMIT_*`                                                                                       |
 | Reverse-proxy trust     | `TRUSTED_PROXY_CIDRS`, `TRUSTED_PROXY_PROOF_SECRET`                                                                                                                                                           |
+| [Sandbox entry](#portfolio-sandbox) | `SANDBOX_ENABLED`, `SANDBOX_GENERATION_ID`, `SANDBOX_STARTED_AT`, `SANDBOX_EXPIRES_AT`, `SANDBOX_CONTACT_URL`, `SANDBOX_ENTRY_GLOBAL_LIMIT` |
 | Sandbox supervision     | `SANDBOX_SUPERVISOR_HEARTBEAT_PATH`, `SANDBOX_SUPERVISOR_HEARTBEAT_TTL_SECONDS`                                                                                                                               |
 | Recommendations         | `MEMBER_RECOMMENDATIONS_ENABLED`, `MEMBER_RECOMMENDATION_STRATEGY`, `RECOMMENDATION_COLLECTION_ENABLED`, `RECOMMENDATION_MAX_CANDIDATES`, `RECOMMENDATION_MAX_PROFILE_RECORDS` |
 | Frontend backend origin | `RECIPE_API_URL`, compatibility `NEXT_PUBLIC_API_URL`                                                                                                                                                          |

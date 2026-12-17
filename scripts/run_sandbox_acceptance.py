@@ -10,6 +10,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,6 +20,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.engine import make_url
 
+from scripts.extract_playwright_failure_location import sandbox_failure_location
 from scripts.wait_for_services import endpoint_is_ready
 
 DATABASE_NAME = "recipe_lab_sandbox_acceptance"
@@ -49,6 +51,8 @@ def sandbox_environment(
         "AUTH_ALLOWED_ORIGINS": "http://127.0.0.1:3100",
         "SANDBOX_ENABLED": "1",
         "SANDBOX_ACCEPTANCE": "1",
+        "MEMBER_RECOMMENDATIONS_ENABLED": "0",
+        "RECOMMENDATION_COLLECTION_ENABLED": "0",
         "SANDBOX_GENERATION_ID": str(generation_id),
         "SANDBOX_STARTED_AT": started_at.isoformat(),
         "SANDBOX_EXPIRES_AT": (started_at + timedelta(hours=1)).isoformat(),
@@ -179,6 +183,15 @@ def main() -> int:
                             ],
                         ),
                         ("seeding", ["app.seeds", "load"]),
+                        (
+                            "seed verification",
+                            [
+                                "app.sandbox",
+                                "verify-clean",
+                                "--expected-database-name",
+                                DATABASE_NAME,
+                            ],
+                        ),
                     ):
                         phase = command_phase
                         subprocess.run(
@@ -216,20 +229,35 @@ def main() -> int:
                         time.sleep(0.5)
                     verify_backend_generation(backend, environment)
                     phase = "browser"
-                    browser = subprocess.Popen(
-                        [
-                            "node",
-                            "scripts/run-playwright-mode.mjs",
-                            "sandbox",
-                            "--reporter=github",
-                            f"--output={results}",
-                        ],
-                        cwd=REPOSITORY / "frontend",
-                        env={**environment, "APP_ENVIRONMENT": "production"},
-                        start_new_session=True,
-                    )
-                    if browser.wait(timeout=240) != 0:
-                        raise RuntimeError("Sandbox browser journey failed.")
+                    # A failing assertion can include cookies, draft text or a page snapshot.
+                    # Report only a known test location, never the assertion or raw log.
+                    with tempfile.TemporaryFile(dir=runner_temp) as log:
+                        browser = subprocess.Popen(
+                            [
+                                "node",
+                                "scripts/run-playwright-mode.mjs",
+                                "sandbox",
+                                "--reporter=list",
+                                f"--output={results}",
+                            ],
+                            cwd=REPOSITORY / "frontend",
+                            env={
+                                **environment,
+                                "APP_ENVIRONMENT": "production",
+                                "FORCE_COLOR": "0",
+                            },
+                            start_new_session=True,
+                            stdout=log,
+                            stderr=subprocess.STDOUT,
+                        )
+                        if browser.wait(timeout=240) != 0:
+                            log.seek(0)
+                            location = sandbox_failure_location(
+                                log.read(1024 * 1024).decode("utf-8", errors="replace")
+                            )
+                            if location:
+                                phase = f"browser at {location}"
+                            raise RuntimeError("Sandbox browser journey failed.")
                 finally:
                     try:
                         stop_process_group(browser)

@@ -147,7 +147,7 @@ Before connecting an APM, analytics product, CDN log sink, crash reporter, or si
 
 ## Portfolio sandbox
 
-The portfolio sandbox is a temporary public demonstration environment, not a long-lived production account system.
+The portfolio sandbox supports temporary visits. The [certification record](sandbox-certification.md) describes the approved scope and the controls that still need verification before public access.
 
 It runs previously verified production image IDs inside isolated generations. Each generation receives fresh resources and expires permanently.
 
@@ -240,7 +240,9 @@ python -m scripts.rehearse_portfolio_sandbox `
   --frontend-image $frontendImage
 ```
 
-The rehearsal uses temporary loopback TLS. It exercises two independent visitors, private drafts, original and forked publications, interactions and reports. After expiry it checks the replacement against the clean catalog and derived records, then replays old credentials and requests to verify that earlier work cannot be resumed.
+The rehearsal uses temporary loopback TLS and three isolated environments. In the first it exercises two visitors, private drafts, original and forked publications, interactions and reports. It retries lost entry responses up to the network limit and lets the database expire independently. It checks the replacement against the reviewed catalog, rejects stale credentials and writes, and confirms fresh entry.
+
+In the second environment it interrupts early disposal after withdrawing the listener, then resumes cleanup for that environment alone. The third must reject the previous visitors while their original credentials would still be within their lifetime. Cleanup must succeed before the release workflow can record a pass.
 
 Before routing real public traffic, separately verify host/platform behavior such as:
 

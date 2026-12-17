@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rehearse two real disposable sandbox generations without retaining visitor artifacts.
+"""Rehearse scheduled and interrupted early resets without retaining visitor artifacts.
 
 Uses already-verified local production images. A temporary loopback TLS proxy
 exercises Secure cookies and the actual frontend API proxy; it is not hosting.
@@ -39,11 +39,13 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
 from scripts import run_portfolio_sandbox as sandbox
+from scripts.rehearse_release import write_sandbox_summary
 
 ORIGIN = "https://127.0.0.1:3443"
 CONTACT = "https://example.invalid/portfolio-contact"
 FRONTEND_PORT = 3100
 TLS_PORT = 3443
+ENTRY_NETWORK_LIMIT = 120
 HOP_HEADERS = frozenset(
     {
         "connection",
@@ -242,7 +244,7 @@ class Visitor:
         *,
         method: str = "GET",
         body: object = None,
-        expected: int = 200,
+        expected: int | tuple[int, ...] = 200,
         cookie_header: str | None = None,
         action_id: str | None = None,
     ) -> dict:
@@ -280,11 +282,22 @@ class Visitor:
             response = error
         with response:
             require(
-                response.status == expected,
+                response.status in (expected if isinstance(expected, tuple) else (expected,)),
                 f"An API check failed ({method}, expected {expected}, got {response.status}).",
             )
             data = response.read()
-        return json.loads(data) if data else {}
+            result = json.loads(data) if data else {}
+            if response.status == 200 and isinstance(result, dict):
+                require("error" not in result, "An API error was returned with HTTP 200.")
+            if response.status == 429:
+                wait = response.headers.get("Retry-After", "")
+                require(
+                    wait.isdecimal()
+                    and 1 <= int(wait) <= sandbox.ABUSE_WINDOW_SECONDS
+                    and result["error"]["code"] == "rate_limit_exceeded",
+                    "The entry throttle did not give a bounded retry time.",
+                )
+            return result
 
     def enter(self, generation: sandbox.Generation) -> dict:
         available = self.request("/api/auth/demo")
@@ -348,11 +361,33 @@ class Visitor:
         )
 
 
-def _database_counts(generation: sandbox.Generation) -> dict:
+def _database_probe(generation: sandbox.Generation, fields: list[str]) -> dict:
     name = f"{generation.prefix}-db"
     database_id = sandbox._owned_container_identifier(name, generation)
     if database_id is None:
         raise sandbox.SandboxOperationError("Owned database is missing.")
+    sql = "BEGIN READ ONLY; SELECT json_build_object(" + ",".join(fields) + "); ROLLBACK;"
+    output = sandbox.docker(
+        [
+            "exec",
+            database_id,
+            "psql",
+            "--no-psqlrc",
+            "-U",
+            sandbox.DATABASE_USER,
+            "-d",
+            generation.database_name,
+            "-At",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            sql,
+        ]
+    )
+    return json.loads(next(line for line in output.splitlines() if line.startswith("{")))
+
+
+def _database_counts(generation: sandbox.Generation) -> dict:
     fields = [f"'{table}', (SELECT count(*) FROM {table})" for table in TABLES]
     # Compare stable seed identities, publication topology and structural content.
     # Do not include generated timestamps or the per-environment binding.
@@ -370,25 +405,23 @@ def _database_counts(generation: sandbox.Generation) -> dict:
             JOIN recipe_structural_fingerprints f ON f.recipe_version_id = v.id
         )
     """)
-    sql = "BEGIN READ ONLY; SELECT json_build_object(" + ",".join(fields) + "); ROLLBACK;"
-    output = sandbox.docker(
-        [
-            "exec",
-            database_id,
-            "psql",
-            "--no-psqlrc",
-            "-U",
-            "recipe_lab_sandbox",
-            "-d",
-            generation.database_name,
-            "-At",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-c",
-            sql,
-        ]
+    return _database_probe(generation, fields)
+
+
+def _verify_database_settings(generation: sandbox.Generation) -> None:
+    # Verify effective settings inside PostgreSQL, beyond the Docker arguments.
+    expected = {
+        "archive_mode": "off",
+        "max_wal_senders": "0",
+        "max_replication_slots": "0",
+        "logging_collector": "off",
+        "log_statement": "none",
+        "log_min_duration_statement": "-1",
+    }
+    actual = _database_probe(
+        generation, [f"'{name}', current_setting('{name}')" for name in expected]
     )
-    return json.loads(next(line for line in output.splitlines() if line.startswith("{")))
+    require(actual == expected, "Database replication, archival or logging policy changed.")
 
 
 def _verify_storage(generation: sandbox.Generation) -> None:
@@ -430,14 +463,28 @@ def _verify_storage(generation: sandbox.Generation) -> None:
             set(metadata["NetworkSettings"]["Networks"]) == expected_networks,
             "A container is connected outside its intended networks.",
         )
+        require(
+            host["Memory"] == 768 * 1024 * 1024
+            and host["NanoCpus"] == 1_000_000_000
+            and host["PidsLimit"] == 256
+            and any(
+                item["Name"] == "core" and item["Soft"] == item["Hard"] == 0
+                for item in host["Ulimits"]
+            ),
+            "A container is missing the reviewed memory, CPU, process or core dump limits.",
+        )
         if role == "db":
             require(
-                "/var/lib/postgresql/data" in host["Tmpfs"], "Database data is not memory-only."
+                "size=512m" in host["Tmpfs"][sandbox.DATABASE_PATH].split(","),
+                "The database is missing its memory-only storage limit.",
             )
+            _verify_database_settings(generation)
     metadata = json.loads(sandbox.docker(["network", "inspect", generation.prefix]))[0]
     require(
         metadata["Internal"]
-        and metadata["Labels"].get(sandbox.LABEL) == str(generation.identifier),
+        and metadata["Labels"].get(sandbox.LABEL) == str(generation.identifier)
+        and {item["Name"] for item in metadata["Containers"].values()}
+        == {f"{generation.prefix}-{role}" for role in ("db", "backend", "frontend")},
         "Generation network is not private and owned.",
     )
     ingress = json.loads(sandbox.docker(["network", "inspect", f"{generation.prefix}-ingress"]))[0]
@@ -692,6 +739,49 @@ def _verify_populated(baseline: dict, populated: dict) -> None:
         )
 
 
+def _verify_entry_budget(
+    generation: sandbox.Generation, context: ssl.SSLContext, visit: Visit
+) -> int:
+    # Simulate losing the entry response, using the same key and no cookies.
+    # Allow one fixed-window rollover during this bounded loopback check.
+    retry = Visitor(context)
+    original = {name: item.value for name, item in SimpleCookie(visit.cookie_header).items()}
+    for attempt in range(2 * ENTRY_NETWORK_LIMIT + 1):
+        retry.cookies.clear()
+        result = retry.request(
+            "/api/auth/demo",
+            method="POST",
+            body={"entry_key": visit.entry_key, "generation_id": str(generation.identifier)},
+            expected=(200, 429),
+        )
+        if "error" in result:
+            require(attempt > 0, "No entry retry succeeded before throttling.")
+            break
+        require(
+            result["user"]["id"] == visit.user_id
+            and {cookie.name: cookie.value for cookie in retry.cookies} == original,
+            "An entry retry did not return the original visitor and session.",
+        )
+    else:
+        raise sandbox.SandboxOperationError("The entry network limit was not enforced.")
+    # Do not read or retain any network identifiers or digests.
+    budget = _database_probe(
+        generation,
+        [
+            (
+                "'entry', (SELECT json_build_object('attempts', request_count, "
+                "'until', extract(epoch FROM expires_at)::bigint) FROM abuse_rate_limit_buckets "
+                "WHERE operation = 'account_auth' AND dimension = 'network')"
+            )
+        ],
+    )["entry"]
+    require(
+        budget["attempts"] == ENTRY_NETWORK_LIMIT + 1,
+        "The entry network limit differed from the reviewed configuration.",
+    )
+    return budget["until"]
+
+
 def _verify_reset(
     first: sandbox.Generation,
     second: sandbox.Generation,
@@ -795,31 +885,29 @@ def _deadline(generation: sandbox.Generation, visitor: Visitor) -> None:
 
 
 def _removed(generation: sandbox.Generation) -> None:
+    for kind in ("container", "network", "volume"):
+        args = [kind, "ls", "--quiet", "--filter", f"label={sandbox.LABEL}={generation.identifier}"]
+        if kind == "container":
+            args.append("--all")
+        require(not sandbox.docker(args), f"Generation {kind} resources remain after cleanup.")
+
+
+def _rehearse_interrupted_reset(generation: sandbox.Generation) -> None:
+    # Interrupt cleanup just after withdrawing the listener. Resume with the
+    # exact generation we created, never a host-wide sweep of labeled resources.
+    frontend = f"{generation.prefix}-frontend"
+    database = f"{generation.prefix}-db"
+    require(sandbox._owned_container(frontend, generation), "The listener was already missing.")
+    sandbox._remove_owned_resource("container", frontend, generation)
     require(
-        not sandbox.docker(
-            [
-                "container",
-                "ls",
-                "--all",
-                "--quiet",
-                "--filter",
-                f"label={sandbox.LABEL}={generation.identifier}",
-            ]
-        ),
-        "Generation containers remain after cleanup.",
+        not sandbox._owned_container(frontend, generation)
+        and sandbox._owned_container(database, generation),
+        "The interrupted reset did not leave the expected isolated database.",
     )
-    require(
-        not sandbox.docker(
-            [
-                "network",
-                "ls",
-                "--quiet",
-                "--filter",
-                f"label={sandbox.LABEL}={generation.identifier}",
-            ]
-        ),
-        "Generation network remains after cleanup.",
-    )
+    _verify_private_backend_status(generation, "/api/readiness", 200)
+    sandbox.destroy_generation(generation)
+    _removed(generation)
+    require(datetime.now(UTC) < generation.expires_at, "Early disposal missed its deadline.")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -827,6 +915,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--backend-image", required=True)
     parser.add_argument("--frontend-image", required=True)
     parser.add_argument("--lifetime-seconds", type=int, default=240)
+    parser.add_argument("--summary", type=Path)
     arguments = parser.parse_args(argv)
     if not 120 <= arguments.lifetime_seconds <= 900:
         parser.error("Use a rehearsal lifetime of 120–900 seconds.")
@@ -866,9 +955,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             Visitor(context).verify_rendered_seeds()
             _verify_binding(first)
             visits = _populate(first, context)
-            _verify_populated(baseline, _database_counts(first))
+            populated = _database_counts(first)
+            _verify_populated(baseline, populated)
+            budget_end = _verify_entry_budget(first, context, visits[0])
+            require(_database_counts(first) == populated, "Entry retries changed visitor records.")
             print(
-                "PASS: isolated generation, Secure cookies, real workflows and memory-only storage",
+                "PASS: Secure cookies, visitor workflows, bounded storage and entry throttling.",
                 flush=True,
             )
             _deadline(first, Visitor(context))
@@ -879,11 +971,28 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             sandbox.destroy_generation(first)
             _removed(first)
+            # Follow the supervisor's restart rule even if the throttled
+            # window elapsed during the independent expiry check.
+            sandbox._wait_for_fresh_abuse_window()
+            require(time.time() >= budget_end, "A previous entry allowance still applies.")
             second = start()
             _verify_reset(first, second, context, baseline, visits)
             print(
-                "PASS: fresh generation restored seeds and entry; "
-                "old identities and synthetic domain records did not carry over.",
+                "PASS: clean seeds and fresh entry after expiry, old sessions and writes refused.",
+                flush=True,
+            )
+            active_visits = _populate(second, context)
+            _verify_populated(baseline, _database_counts(second))
+            _rehearse_interrupted_reset(second)
+            sandbox._wait_for_fresh_abuse_window()
+            third = start()
+            _verify_reset(second, third, context, baseline, active_visits)
+            require(
+                datetime.now(UTC) < second.expires_at,
+                "The early-reset checks ran after the old credentials expired.",
+            )
+            print(
+                "PASS: interrupted early reset resumed and the replacement refused old visits.",
                 flush=True,
             )
     except sandbox.SandboxOperationError as error:
@@ -912,6 +1021,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             result = 1
         signal.signal(signal.SIGTERM, previous_sigterm)
     if result == 0:
+        if arguments.summary is not None:
+            try:
+                write_sandbox_summary(
+                    arguments.summary,
+                    backend_image=arguments.backend_image,
+                    frontend_image=arguments.frontend_image,
+                    lifetime_seconds=arguments.lifetime_seconds,
+                )
+            except (OSError, RuntimeError):
+                print("FAIL: sandbox evidence could not be recorded.", file=sys.stderr)
+                return 1
         print(
             "PASS: all rehearsal containers, networks, and temporary TLS files removed.", flush=True
         )

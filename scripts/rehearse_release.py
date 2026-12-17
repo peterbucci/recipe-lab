@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import cast
 
 TOOL_NAME = "recipe-lab-release-evidence"
-TOOL_VERSION = "1.0.0"
-EVIDENCE_SCHEMA_VERSION = 1
+TOOL_VERSION = "2.0.0"
+EVIDENCE_SCHEMA_VERSION = 2
 SOURCE_MANIFEST_SCHEMA_VERSION = 1
 SOURCE_POLICY_VERSION = 10
 IMAGE_REPORT_SCHEMA_VERSION = 1
@@ -440,6 +440,25 @@ def _validate_phase_summary(
     return start, end
 
 
+def _sandbox_summary(backend: str, frontend: str, lifetime: int) -> JsonObject:
+    """Only the loopback rehearsal can attest to these container checks."""
+    _require(type(lifetime) is int and 120 <= lifetime <= 900, "Invalid rehearsal lifetime.")
+    return {
+        "phase": "portfolio_sandbox",
+        "schema_version": PHASE_SUMMARY_SCHEMA_VERSION,
+        "backend": _require_string(backend, SHA256_IDENTIFIER, "sandbox backend"),
+        "frontend": _require_string(frontend, SHA256_IDENTIFIER, "sandbox frontend"),
+        "lifetime_seconds": lifetime,
+        "status": PASSED,
+    }
+
+
+def write_sandbox_summary(
+    path: Path, *, backend_image: str, frontend_image: str, lifetime_seconds: int
+) -> None:
+    write_release_evidence(path, _sandbox_summary(backend_image, frontend_image, lifetime_seconds))
+
+
 def compile_release_evidence(
     *,
     commit_sha: str,
@@ -454,6 +473,7 @@ def compile_release_evidence(
     recovery_summary: JsonObject,
     rollback_summary: JsonObject,
     community_journey_summary: JsonObject,
+    sandbox_summary: JsonObject,
 ) -> JsonObject:
     """Validate all release inputs and return one deterministic safe summary."""
 
@@ -485,6 +505,12 @@ def compile_release_evidence(
     _validate_phase_summary(recovery_summary, phase="recovery")
     _validate_phase_summary(rollback_summary, phase="rollback")
     _validate_phase_summary(community_journey_summary, phase="community_journey")
+    lifetime = _require_nonnegative_int(sandbox_summary.get("lifetime_seconds"), "demo lifetime")
+    _require(
+        type(sandbox_summary.get("schema_version")) is int
+        and sandbox_summary == _sandbox_summary(backend_image_id, frontend_image_id, lifetime),
+        "The sandbox rehearsal did not verify the scanned candidate images.",
+    )
     assert start_revision is not None
     assert end_revision is not None
 
@@ -496,6 +522,7 @@ def compile_release_evidence(
             "migration": PASSED,
             "recovery": PASSED,
             "community_journey": PASSED,
+            "portfolio_sandbox": PASSED,
             "rollback": PASSED,
             "rollback_backend_image_scan": PASSED,
             "rollback_frontend_image_scan": PASSED,
@@ -520,6 +547,11 @@ def compile_release_evidence(
             "start_revision": start_revision,
         },
         "rollback_commit_sha": normalized_rollback_commit,
+        "portfolio_sandbox": {
+            "scope": "loopback_tls",
+            "lifetime_seconds": lifetime,
+            "hosted_controls": "unverified",
+        },
         "scanner": {
             "database_revision": scanner_database_revision,
             "tool": PINNED_SCANNER_NAME,
@@ -726,6 +758,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--recovery-summary", required=True, type=Path)
     parser.add_argument("--rollback-summary", required=True, type=Path)
     parser.add_argument("--community-journey-summary", required=True, type=Path)
+    parser.add_argument("--sandbox-summary", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--version", action="version", version=f"{TOOL_NAME} {TOOL_VERSION}")
     return parser
@@ -764,6 +797,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             ),
             community_journey_summary=load_bounded_json_object(
                 arguments.community_journey_summary, max_bytes=MAX_SMALL_SUMMARY_BYTES
+            ),
+            sandbox_summary=load_bounded_json_object(
+                arguments.sandbox_summary, max_bytes=MAX_SMALL_SUMMARY_BYTES
             ),
         )
         write_release_evidence(arguments.output, evidence)

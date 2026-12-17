@@ -1,4 +1,4 @@
-"""Extract one privacy-safe RCP-32 failure location from a private Playwright log."""
+"""Extract one allowlisted failure location from a private Playwright log."""
 
 from __future__ import annotations
 
@@ -11,6 +11,20 @@ _STACK_LOCATION = re.compile(
     r"community-release-gate\.spec\.ts:"
     r"(?P<line>[1-9][0-9]{0,4}):(?P<column>[1-9][0-9]{0,3})\)?\s*$"
 )
+
+
+_SANDBOX_LOCATION = re.compile(
+    r"(?m)^\s*at\s+[^\r\n]*[/\\]frontend[/\\]e2e[/\\]sandbox[/\\]"
+    r"(?P<spec>portfolio-sandbox|public-recommenders)\.spec\.ts:"
+    r"(?P<line>[1-9][0-9]{0,4}):(?P<column>[1-9][0-9]{0,3})\)?\s*$"
+)
+
+
+def sandbox_failure_location(log_text: str) -> str | None:
+    match = _SANDBOX_LOCATION.search(log_text)
+    if not match:
+        return None
+    return f"{match['spec']}.spec.ts:{match['line']}:{match['column']}"
 
 
 def extract_failure_location(log_text: str) -> tuple[int, int] | None:

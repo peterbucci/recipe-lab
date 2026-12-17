@@ -9,10 +9,20 @@ from pathlib import Path
 from scripts.extract_playwright_failure_location import (
     extract_failure_location,
     main,
+    sandbox_failure_location,
 )
 
 
 class ExtractPlaywrightFailureLocationTests(unittest.TestCase):
+    def test_sandbox_reports_only_known_spec_names_and_coordinates(self) -> None:
+        private = "raw private text\n    at helper (/work/frontend/e2e/sandbox/"
+        self.assertIsNone(sandbox_failure_location(private + "unknown.spec.ts:15:6)"))
+        self.assertIsNone(sandbox_failure_location(private + "portfolio-sandbox.spec.ts:15:6) raw"))
+        for spec in ("portfolio-sandbox", "public-recommenders"):
+            log = private + f"{spec}.spec.ts:15:6)\nmore private text"
+            self.assertEqual(sandbox_failure_location(log), f"{spec}.spec.ts:15:6")
+            self.assertIsNone(extract_failure_location(log))
+
     def test_extracts_first_spec_location_after_ignoring_stage_helpers(self) -> None:
         spec_path = "/work/frontend/e2e/release/community-release-gate.spec.ts"
         support_path = "/work/frontend/e2e/release/community-release-gate-support.ts"

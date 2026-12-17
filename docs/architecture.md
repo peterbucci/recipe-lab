@@ -195,7 +195,7 @@ Structured ingredients, measurements, instructions, and cooking actions are desc
 
 ## Authentication and authorization boundary
 
-Authentication is based on OpenID Connect. After the external login flow succeeds, Recipe Lab issues its own application session for normal member requests.
+Persistent accounts use OpenID Connect. After the external login flow succeeds, Recipe Lab issues its own application session for normal member requests.
 
 At a high level:
 
@@ -220,6 +220,12 @@ The frontend keeps enough session state to present the right UI and recover inte
 Staff access is also server-authoritative. Curator and moderator permissions are separate database-backed grants rather than frontend roles inferred from a route, email address, or handle.
 
 Detailed session, CSRF, account deletion, privacy, moderation, and abuse-control rules are owned by [Security](security.md).
+
+### Portfolio sandbox
+
+The [demo entry workflow](security.md#portfolio-demo-environment) issues a temporary member session without an external provider. Both request paths still use the same FastAPI routes and authorization rules. The API checks the active database generation at admission and again before committing request writes. Abuse accounting retains its own transaction.
+
+The [supervisor](operations.md#portfolio-sandbox) owns replacement of the entire environment. It verifies the new database binding and seed catalog before opening the frontend. The [sandbox certification record](sandbox-certification.md) distinguishes checks on those components from controls that require the actual host.
 
 ## API contracts
 

@@ -4,6 +4,25 @@ This runbook deploys Recipe Lab as a disposable demonstration on the existing EC
 
 This is not the persistent-production profile. It has no database volume, database backup, OIDC login, or restore path. Never deploy `compose.yaml` for this purpose.
 
+## What a merge does
+
+Merging to `main` runs CI on GitHub. Changes to the application or release tooling also trigger a release rehearsal on a disposable runner. Updating the public demo takes two separate steps. An operator starts [Publish portfolio sandbox images](../.github/workflows/publish-portfolio-sandbox.yml) for a reviewed commit, then installs the matching supervisor and pins the verified runtime IDs for both published images on EC2.
+
+Coolify's Traefik proxy routes requests to the service. The daily reset recreates the sandbox with the installed release. It does not fetch the latest code from `main`.
+
+To identify an existing installation without interrupting visitors, check the selected checkout and the running image IDs on EC2. Limit inspection to the fields below so credentials stay out of the output.
+
+```bash
+sudo systemctl is-active recipe-lab-portfolio-sandbox.service
+sudo git -C /opt/recipe-lab/current rev-parse --verify 'HEAD^{commit}'
+sudo docker ps -q --filter label=org.recipe-lab.portfolio-generation |
+  while read -r container; do
+    sudo docker inspect --type container --format '{{.Name}} {{.Image}}' "$container"
+  done
+```
+
+Compare the frontend and backend IDs with the runtime IDs verified in step 3 for that commit. An inactive service, a missing role or a mismatch leaves the running release unverified. Keep only the release identifiers and the result in the record.
+
 ## Fixed boundaries
 
 - Deploy only a reviewed commit on the repository's default branch.
@@ -422,7 +441,9 @@ The unauthenticated request should receive `401` during staging. With staging cr
 
 ## 8. Complete hosted certification
 
-Complete and retain bounded, sanitized evidence for issue #279 before public access:
+Keep the staging guard enabled. Compare the [predeployment record](sandbox-certification.md) with the exact revision and registry digests selected under [#21](https://github.com/peterbucci/recipe-lab/issues/21). Repeat affected checks if the source, images or host settings change. A successful container rehearsal cannot approve the route.
+
+Record each result below with its UTC time, release identifiers and a sanitized observation. Leave unverified results pending. Never include credentials, private configuration, browser state, content or raw logs.
 
 1. **Exact release:** source commit, release workflow run, both GHCR manifest digests, both matching platform config IDs, and the verified runtime IDs used by this host.
 2. **Host privacy:** no swap, no database volume/backup/replica/archive, no crash dumps, container log driver `none`, no proxy access log/trace for this router, and reviewed EBS/AWS backup behavior.
@@ -435,7 +456,7 @@ Complete and retain bounded, sanitized evidence for issue #279 before public acc
 9. **Reset protection.** Under staging protection, verify the same HTTPS throttle before and after replacement. Vary the client-supplied bucket header in a bounded check and require one shared allowance, a `429` when exhausted and recovery as it refills. Verify the application’s network and account limits separately. Confirm that a new generation starts only after cleanup and the next rate-limit boundary.
 10. **Incident response.** Prove the operator receives the failure alert, run an early reset under staging protection, and check the [retention inventory](operations.md#sandbox-retention) against provider settings. Check that visitor API responses and rendered pages bypass caches. Keep only pass/fail, times and release identifiers.
 
-Reset the staging generation after certification so test accounts and mutations are destroyed.
+Verify that the published contact reaches the operator and that the recipe reporting path is usable. Confirm the expiry notice and keyboard recovery with a screen reader. Reset the staging generation after certification and verify disposal of all test accounts and content. Keep traffic restricted until every check passes and the owner approves launch.
 
 ## 9. Open public routing
 

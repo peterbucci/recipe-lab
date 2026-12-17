@@ -3,12 +3,15 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 const origin = process.env.PLAYWRIGHT_BASE_URL!;
+const noStore = /(?:^|,)\s*no-store\s*(?:,|$)/i;
 type Draft = { id: string; revision: number };
-type Member = { temporary: boolean; expires_at: string; user: { id: string; handle: string }; capabilities: { review_ingredient_requests: boolean; moderate_recipe_reports: boolean } };
+type Member = { temporary: boolean; expires_at: string; user: { id: string; handle: string; display_name: string }; capabilities: { review_ingredient_requests: boolean; moderate_recipe_reports: boolean } };
+type Demo = { expires_at: string; contact_url: string };
 
 async function read<T>(page: Page, path: string): Promise<T> {
   const response = await page.request.get(new URL(path, origin).toString());
   expect(response.status()).toBe(200);
+  expect(response.headers()["cache-control"]).toMatch(noStore);
   return response.json() as Promise<T>;
 }
 
@@ -37,16 +40,45 @@ async function publish(page: Page, draft: Draft) {
   }, 201);
 }
 
-test("an idle demo tab offers keyboard recovery when the visit ends", async ({ page }) => {
+async function checkAccessibility(page: Page) {
+  const result = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(result.violations).toEqual([]);
+}
+
+test("a visitor can keep an unsaved draft open through navigation and expiry", async ({ page }) => {
   await page.clock.install();
-  await page.goto("/sign-in");
-  await expect(page.getByText(/Everyone shares a reset time/)).toBeVisible();
-  await page.getByRole("button", { name: "Start the demo", exact: true }).click();
-  await expect(page).toHaveURL("/recipes");
+  await page.goto("/sign-in?return_to=%2Frecipes%2Fnew");
+  const demo = await read<Demo>(page, "/api/auth/demo");
+  const reset = page.getByText(/Everyone shares a reset time/);
+  await expect(reset).toContainText(/at most 24 hours and may reset early/);
+  await expect(reset.locator("time")).toHaveAttribute("datetime", demo.expires_at);
+  await expect(page.getByText(/Anything you publish is public/)).toContainText(/personal or sensitive information/);
+  await expect(page.getByRole("link", { name: /^Contact / })).toHaveAttribute("href", demo.contact_url);
+  await checkAccessibility(page);
+  await page.getByRole("button", { name: "Start the demo", exact: true }).press("Enter");
+  await expect(page).toHaveURL(/\/recipes\/drafts\/[0-9a-f-]{36}$/);
+  const draftUrl = page.url();
   const notice = page.getByRole("complementary", { name: "Demo account notice" });
   await expect(notice).toBeVisible();
   const session = await read<Member>(page, "/api/auth/session");
   await expect(notice.locator("time")).toHaveAttribute("datetime", session.expires_at);
+  const title = page.getByLabel("Title", { exact: true });
+  const idea = "An unsaved pear tart";
+  await title.fill(idea);
+  await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  const [message] = await Promise.all([
+    page.waitForEvent("dialog").then(async (dialog) => {
+      await dialog.dismiss();
+      return dialog.message();
+    }),
+    notice.getByRole("link", { name: "View details" }).press("Enter"),
+  ]);
+  expect(message).toContain("unsaved recipe changes");
+  await expect(page).toHaveURL(draftUrl);
+  await expect(title).toHaveValue(idea);
+  await title.focus();
   const remaining = Date.parse(session.expires_at) - await page.evaluate(() => Date.now());
   expect(remaining).toBeGreaterThan(0);
   await page.clock.fastForward(remaining + 1000);
@@ -57,12 +89,40 @@ test("an idle demo tab offers keyboard recovery when the visit ends", async ({ p
   await expect(restart).toHaveAttribute("target", "_blank");
   await alert.getByRole("button", { name: "Stay on this page" }).press("Enter");
   await expect(page.getByRole("button", { name: "Show demo options" })).toBeVisible();
-  await expect(page).toHaveURL("/recipes");
+  await expect(page).toHaveURL(draftUrl);
+  await expect(title).toHaveValue(idea);
+  await expect(title).toBeFocused();
 });
+
+async function compareFork(page: Page, originalId: string, originalTitle: string, forkId: string) {
+  // Even after a revision, a fork must still compare against the exact version it came from.
+  await page.goto(`/recipes/${originalId}`);
+  await expect(page.getByRole("complementary", { name: "Demo account notice" })).toBeVisible();
+  await page.getByRole("tab", { name: "Family", exact: true }).press("Enter");
+  const family = page.getByRole("region", { name: "Recipe history" });
+  await expect(family.getByRole("button", {
+    name: "Show Fictional revised sample in recipe history",
+  })).toBeVisible();
+  await family.getByRole("button", {
+    name: "Show Fictional visitor adaptation in recipe history",
+  }).press("Enter");
+  await expect(family.getByRole("heading", { name: "Recipe history" })).toBeFocused();
+  const compare = family.getByRole("link", { name: `Compare with ${originalTitle}` });
+  const path = `/recipes/${forkId}/compare?base_version_id=${originalId}`;
+  await expect(compare).toHaveAttribute("href", path);
+  await compare.press("Enter");
+  await expect(page).toHaveURL(path);
+  const titles = page.locator('[data-comparison-field="title"]');
+  await expect(titles.locator("del")).toHaveText(originalTitle);
+  await expect(titles.locator("ins")).toHaveText("Fictional visitor adaptation");
+}
 
 test("independent visitors use real product permissions and immutable publication", async ({ browser, page }) => {
   test.setTimeout(120_000);
   const otherContext = await browser.newContext({ baseURL: origin });
+  // Bound each interaction so a missing control fails before the journey's cleanup.
+  otherContext.setDefaultTimeout(10_000);
+  otherContext.setDefaultNavigationTimeout(20_000);
   const other = await otherContext.newPage();
   try {
     for (const visitor of [page, other]) {
@@ -128,7 +188,8 @@ test("independent visitors use real product permissions and immutable publicatio
     const fork = await mutate<Draft>(other, "/api/recipe-drafts", "POST", { draft_kind: "adaptation", source_version_id: original.recipe_version_id }, 201);
     const forkSaved = await mutate<Draft>(other, `/api/recipe-drafts/${fork.id}`, "PUT", { ...document, title: "Fictional visitor adaptation", revision: fork.revision });
     const adaptation = await publish(other, forkSaved);
-    await other.goto(adaptation.location);
+    const renderedFork = await other.goto(adaptation.location);
+    expect(renderedFork?.headers()["cache-control"]).toMatch(noStore);
     await expect(other.getByRole("heading", { level: 1, name: "Fictional visitor adaptation" })).toBeVisible();
 
     const revision = await mutate<Draft>(page, "/api/recipe-drafts", "POST", { draft_kind: "revision", source_version_id: original.recipe_version_id }, 201);
@@ -137,10 +198,23 @@ test("independent visitors use real product permissions and immutable publicatio
     const originalSnapshot = await read<{ title: string }>(other, `/api/recipes/${original.recipe_version_id}`);
     expect(originalSnapshot.title).toBe(document.title);
     await read(other, `/api/recipes/${revised.recipe_version_id}/diff`);
+    await compareFork(other, original.recipe_version_id, document.title, adaptation.recipe_version_id);
 
-    await mutate(other, `/api/recipes/${revised.recipe_version_id}/save`, "PUT", {});
-    await mutate(other, `/api/recipes/${revised.recipe_version_id}/rating`, "PUT", { rating: 5 });
-    await mutate(other, `/api/cooks/${alice.user.handle}/follow`, "PUT", {});
+    await other.goto(revised.location);
+    // The anonymous toolbar is also rendered while the visitor's private state loads.
+    const actionsPanel = other.getByRole("region", { name: "Save and rate this recipe" });
+    const save = actionsPanel.getByRole("button", { name: "Save recipe", exact: true });
+    await expect(save).toHaveAttribute("aria-pressed", "false");
+    await save.click();
+    await expect(save).toHaveAttribute("aria-pressed", "true");
+    await actionsPanel.getByRole("button", { name: "Rate recipe", exact: true }).click();
+    await actionsPanel.getByRole("button", { name: /^5 stars / }).click();
+    await expect(other.getByRole("button", { name: "Change rating, currently 5 stars" })).toBeVisible();
+    await other.goto(`/cooks/${alice.user.handle}`);
+    await other.getByRole("button", { name: `Follow ${alice.user.display_name}`, exact: true }).click();
+    await expect(other.getByRole("button", { name: `Unfollow ${alice.user.display_name}`, pressed: true })).toBeVisible();
+    await other.goto("/account/connections?view=following");
+    await expect(other.getByRole("list", { name: "Cooks you follow" })).toContainText(`@${alice.user.handle}`);
     await other.goto("/account/settings");
     await expect(other.getByRole("tab", { name: "Profile" })).toBeVisible();
     await expect(other.getByRole("tab", { name: "Danger zone" })).toHaveCount(0);
@@ -151,8 +225,10 @@ test("independent visitors use real product permissions and immutable publicatio
     await expect(other).toHaveURL("/account/demo");
     await expect(other.getByRole("heading", { level: 1, name: "Temporary by design" })).toBeVisible();
     await expect(other.getByRole("heading", { level: 2, name: "About your demo account" })).toBeVisible();
-    await expect(other.getByRole("link", { name: /Contact .*/ })).toBeVisible();
-    expect((await new AxeBuilder({ page: other }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
+    const demo = await read<Demo>(other, "/api/auth/demo");
+    await expect(other.getByRole("link", { name: /^Contact / })).toHaveAttribute("href", demo.contact_url);
+    await expect(other.getByText(/Everyone shares a reset time/).locator("time")).toHaveAttribute("datetime", demo.expires_at);
+    await checkAccessibility(other);
 
     // Keep Bob's UI open in another tab while the browser's shared cookies change.
     const staleTab = await otherContext.newPage();
@@ -170,6 +246,8 @@ test("independent visitors use real product permissions and immutable publicatio
     expect((await read<Member>(page, "/api/auth/session")).user.id === alice.user.id).toBe(true);
     const privateDraft = new URL(`/api/recipe-drafts/${bobDraftId}`, origin).toString();
     expect((await other.request.get(privateDraft)).status()).toBe(401);
+    const publishedFork = await read<{ title: string }>(other, `/api/recipes/${adaptation.recipe_version_id}`);
+    expect(publishedFork.title).toBe("Fictional visitor adaptation");
 
     await tryDemo.focus();
     await expect(tryDemo).toBeFocused();
@@ -184,6 +262,9 @@ test("independent visitors use real product permissions and immutable publicatio
     expect(fresh.temporary).toBe(true);
     expect([alice.user.id, bob.user.id].includes(fresh.user.id)).toBe(false);
     expect((await other.request.get(privateDraft)).status()).toBe(404);
+    await other.goto(revised.location);
+    await expect(save).toHaveAttribute("aria-pressed", "false");
+    await expect(actionsPanel.getByRole("button", { name: "Rate recipe", exact: true })).toBeVisible();
 
     await staleTab.getByLabel(/Account menu for/).click();
     await staleTab.getByRole("button", { name: "Sign out", exact: true }).click();

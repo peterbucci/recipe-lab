@@ -19,6 +19,8 @@ class SandboxAcceptanceTests(unittest.TestCase):
             "DATABASE_URL": "postgresql+psycopg://recipe_lab:recipe_lab@127.0.0.1:5432/recipe_lab_acceptance",
             "OIDC_ISSUER": "https://unused.example.test",
             "OIDC_CLIENT_ID": "unused-provider",
+            "MEMBER_RECOMMENDATIONS_ENABLED": "1",
+            "RECOMMENDATION_COLLECTION_ENABLED": "1",
             "ACCEPTANCE_SESSION_FIXTURE": "/private/existing-fixture",
         }
 
@@ -36,6 +38,8 @@ class SandboxAcceptanceTests(unittest.TestCase):
         self.assertEqual(environment["PLAYWRIGHT_BASE_URL"], "http://127.0.0.1:3100")
         self.assertEqual(environment["OIDC_ISSUER"], "")
         self.assertEqual(environment["OIDC_CLIENT_ID"], "")
+        self.assertEqual(environment["MEMBER_RECOMMENDATIONS_ENABLED"], "0")
+        self.assertEqual(environment["RECOMMENDATION_COLLECTION_ENABLED"], "0")
         self.assertNotIn("ACCEPTANCE_SESSION_FIXTURE", environment)
 
     def test_environment_refuses_development_or_non_ci_database(self) -> None:
@@ -130,12 +134,23 @@ class SandboxAcceptanceTests(unittest.TestCase):
                 patch("sys.stdout", new_callable=io.StringIO),
             ):
                 self.assertEqual(acceptance.main(), 0)
-            self.assertEqual(command.call_count, 3)
+            self.assertEqual(command.call_count, 4)
+            self.assertEqual(
+                command.call_args.args[0][-4:],
+                [
+                    "app.sandbox",
+                    "verify-clean",
+                    "--expected-database-name",
+                    acceptance.DATABASE_NAME,
+                ],
+            )
             backend_call, browser_call = start.call_args_list
             self.assertIn("--no-access-log", backend_call.args[0])
             self.assertEqual(backend_call.kwargs["env"]["APP_ENVIRONMENT"], "local")
             self.assertEqual(browser_call.kwargs["env"]["APP_ENVIRONMENT"], "production")
-            self.assertIn("--reporter=github", browser_call.args[0])
+            self.assertIn("--reporter=list", browser_call.args[0])
+            self.assertTrue(browser_call.kwargs["stdout"].closed)
+            self.assertEqual(browser_call.kwargs["stderr"], subprocess.STDOUT)
             self.assertEqual(stop.call_args_list[0].args, (browser,))
             self.assertEqual(stop.call_args_list[1].args, (backend,))
             destroy.assert_called_once()

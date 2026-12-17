@@ -72,6 +72,12 @@ The browser receives an opaque session token; the database stores its digest rat
 
 Session state includes expiration/revocation information used by the authentication workflow.
 
+### SandboxGeneration and SandboxVisitorEntry
+
+`SandboxGeneration` binds a disposable database to a single immutable UUID, start time and deadline. `SandboxVisitorEntry` pairs a digest of the browser's retry key with one `UserSession` and records the generation UUID. The backend verifies that binding before accepting a temporary session. These accounts have no `OIDCIdentity`.
+
+Revoked bindings count toward the [generation limit](configuration.md#portfolio-sandbox) until reset. Replacing the database removes all visitor rows, including material the ordinary account-deletion workflow retains for attribution. See [sandbox retention](../operations.md#sandbox-retention).
+
 ### OIDCLoginTransaction
 
 Stores short-lived state needed to complete an OIDC authorization flow, including PKCE/nonce and return-path binding.
