@@ -1,8 +1,8 @@
 # Portfolio sandbox certification
 
-**17 December 2026 · New release pending.** This record covers [RCP-59C](https://github.com/peterbucci/recipe-lab/issues/279). Keep the candidate behind protected access until both the release checks and the host review pass.
+**17 December 2026 · Live at 23:44 UTC.** The public site serves `cfab63c`. See [hosted checks and handoff](#hosted-checks-and-handoff) for the final state. This record covers [RCP-59C](https://github.com/peterbucci/recipe-lab/issues/279).
 
-## Existing public demo
+## Public demo before maintenance
 
 The [September EC2 rehearsal](https://github.com/peterbucci/recipe-lab/pull/311) verified how Docker resolves both application images on the host. On 17 December at 20:25 UTC, the service was active and its installed source matched the [September publication](https://github.com/peterbucci/recipe-lab/actions/runs/35997012592) at `d374382`. Both running image IDs matched the recorded manifest digests.
 
@@ -122,11 +122,49 @@ The September supervisor does not emit paired disposal events. Its 18 December 0
 
 - **22:57 UTC.** The restricted service cloned the public repository anonymously and checked out the expected detached revision in a temporary directory. Its Git tree and selector scripts matched the reviewed merge. A private copy of Traefik with synthetic credentials and the shared request limit returned 401 before authentication and 200 after authentication. The disposable copy exited. Public readiness stayed at 200 with zero supervisor restarts.
 
-Activation still needs a protected maintenance window and a rollback through Coolify. Keep publication opt-in disabled until the baseline passes the hosted checks. A subsequent eligible merge must demonstrate automatic replacement.
+## Protected activation on 17 December 2026
+
+The owner approved a maintenance window, including ending temporary visits. Only the Recipe Lab route was restricted. The previously recorded September deadline was cleared after the disposal check.
+
+| UTC | Observation |
+| --- | --- |
+| 23:03–23:05 | Unauthenticated HTTPS returned 401. The September service stopped. The listener closed and no generation containers, networks, volumes or fail-stop marker remained. The host passed 19 checks on `f034cf5` and both running image IDs matched its publication. |
+| 23:05–23:09 | Rolled back through the protected route to `05f0791` and restored `f034cf5`. Both switches restored the reviewed seed data, rejected the previous two visitors and blocked stale writes. Both builds served readiness and the recommender page. On each side, 120 requests with changing bucket headers produced 83 authentication challenges and 37 rate-limit responses. The allowance refilled. |
+| 23:08–23:09 | HTTPS checks passed for readiness, catalog, session, demo entry, sign-in and the recommender. HTTP redirected to HTTPS. Sessions used secure cookie attributes. Missing CSRF proof returned 403. The external sign-in path was unavailable. Enabled publication after the protected rollback. |
+| 23:16–23:19 | Merged [#355](https://github.com/peterbucci/recipe-lab/pull/355), a documentation-only change. Pausing the supervisor withdrew readiness in 25.3 seconds. A controlled restart verified disposal and automatically ran the selector. It retained `f034cf5` while the new push checks were pending. The old sessions and retries failed against the clean replacement. |
+| 23:21–23:23 | Local component checks covered keyboard recovery to an unchanged draft after four expiry paths. An isolated virtual screen reader found the expiry notice and stay action in the release component. This did not test a native assistive technology on a visitor device. |
+
+### Failure recovery during the protected window
+
+From 23:25 to 23:33 UTC, a separate loopback stack used the same `f034cf5` images with a dedicated label, heartbeat directory and state. The test driver initially omitted the database deadline. The ownership check refused the operation. The driver then passed the supervisor's actual start and expiry times and the full checks ran.
+
+- A killed supervisor left the process probe at 200. Readiness returned 503 after 28.33 seconds. The next start removed only validated leftovers and invalidated the old heartbeat.
+- Two 24-request bursts through the shipped readiness function made one backend request. A third burst after 1.1 seconds made one more. The check ran inside the frontend against the running backend.
+- Losing the database, API or frontend made readiness unavailable within 3.48, 3.34 and 0.28 seconds respectively. Each supervisor exited with code 1 after disposal.
+- An injected proof error after verified disposal produced the test fail-stop marker and exit 78. No restart occurred after the 15-second restart interval. The test listener was closed and there were no labeled containers, volumes or networks. Removed the test state after verification.
+
+### Automatic replacement through #355
+
+[Push CI](https://github.com/peterbucci/recipe-lab/actions/runs/50181396466) and the [release rehearsal](https://github.com/peterbucci/recipe-lab/actions/runs/50181396371) passed on `cfab63ce34fa25e37de23ed39e7a60384dbfda48`. The first completion triggered a [selection-only run](https://github.com/peterbucci/recipe-lab/actions/runs/50183027194). After the second gate, [publication](https://github.com/peterbucci/recipe-lab/actions/runs/50183500475) built and scanned both images, received the configured environment approval and published the verified pair on attempt 1.
+
+| Image | Registry digest and EC2 runtime ID | Platform configuration ID |
+| --- | --- | --- |
+| Backend | `sha256:df3da808a3c9d306079b564c9f23c733175548265116852ccfedf83b2591cf8e` | `sha256:e6c85458d1c9b9172e7f34da02a40e18ef06efb15463fad5515f190a5a48ae5d` |
+| Frontend | `sha256:b28a630ddab881488f99c652fd44fabf1a33a4b2d55f918f2fb7d910131d3cdf` | `sha256:404091f4acf1dfc0626945b8927ca2debef9595f036ed33e0ef4b067de914137` |
+
+The host verified eligibility at 23:34 UTC. An early end to the protected generation left no listener or owned resources. At 23:35 UTC systemd started the release checker. It verified ancestry and the rollback pair, pulled the new digests, ran all three isolated generations and selected the reviewed tree `c35713746b3c7e577ca12df560a1fb4f7d5205bf` at 23:40 UTC.
+
+At 23:41 UTC all 19 host checks passed on the selected release. Both image IDs matched the retained evidence. The seed data matched before and after the stale-request check. Both prior sessions, writes, entry retries and publication attempts were refused. A new visitor could enter without seeing either predecessor's data. The service then stopped, leaving no generation listener, containers, networks, volumes or fail-stop marker. Systemd started the same release again at 23:42 UTC.
 
 ## Hosted checks and handoff
 
-**Public rollout pending.** The isolated test used loopback TLS. It did not switch the running supervisor or route visitors through the new build. Under protected access, complete the [host checklist](portfolio-sandbox-deployment.md#8-complete-hosted-certification), including rollback, independent alerts, capacity, HTTPS, shared request throttling across replacement, failure recovery, keyboard and screen-reader recovery, the public contact and the report path. A missing result blocks rollout of the candidate.
+**Public access restored at 23:44 UTC.** The final generation started at 23:43 UTC on 17 December and expires at 23:43 UTC on 18 December. The protected instance had the reviewed catalog, verified database settings, zero visitor entries and zero sessions before opening. Removed the temporary access challenge, retained the proxy proof and shared throttle, and cleared the maintenance credentials.
+
+- All 19 host checks and both runtime image IDs passed again after opening. HTTPS returned 200 on all six routes. Readiness, visitor endpoints and rendered visitor pages used no-store. HTTP redirected to HTTPS. MAGE returned 200.
+- A separate browser opened the catalog, followed Explore Recommenders, advanced one step and returned to the start. The public sign-in page offered temporary entry, the reset deadline and the operator link. The two-visitor write and report checks ran under protection.
+- The observer recorded one current deadline and no faults. The health alarm cleared at 23:45:56 UTC. At 23:46 UTC CloudWatch reported both alarms OK with notification actions enabled. The maintenance challenge caused the earlier health alarm.
+- Across 1,949 host samples, available memory stayed at or above 4,292 MiB and free disk at or above 4,046 MiB. Mean CPU was 39.4% with a peak of 100% and a longest stretch at or above 95% of seven samples. After rehearsal, free disk was 5,960 MiB. Check free space before future updates.
+- Future eligible changes require both push checks and the configured GitHub environment approval. The host selects a verified publication between generations. The observed selection followed a controlled early reset. The first full-day reset is still ahead. Review host tooling separately for changes outside the automatic path.
 
 For unexpected personal or abusive material, [withdraw traffic and verify early disposal](portfolio-sandbox-deployment.md#early-reset-and-disposal). If an external copy exists, restrict access and restore, request removal, and keep the demo offline until disposal is verified.
 
