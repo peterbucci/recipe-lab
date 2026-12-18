@@ -255,7 +255,7 @@ public server-rendered read
 → frontend/shared/api/server.ts
 → FastAPI
 
-member/browser request
+browser request
 → frontend/shared/api/browser.ts
 → same-origin /api proxy
 → FastAPI
@@ -265,7 +265,7 @@ These are intentionally separate trust boundaries.
 
 The server transport does not forward browser session cookies or CSRF credentials into anonymous public SSR.
 
-The browser transport uses the same-origin proxy for authenticated/member behavior.
+The browser transport uses the same-origin proxy for member requests and anonymous reads. For example, `anonymousBrowserQuery` calls `GET /api/recipes/{recipe_version_id}/substitutions` without credentials or caching. The response contains zero to two examples for distinct ingredient rows in that exact version. Each example offers a published comparison or a cooking note.
 
 The OpenAPI contract describes the backend operation. It does not erase the security differences between those two transport paths.
 

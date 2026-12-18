@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AUTH_SESSION_EXPIRED_EVENT, bindBrowserSession, CSRF_COOKIE_NAME } from "./browser-session";
-import { browserApiRequest } from "./browser";
+import { anonymousBrowserQuery, browserApiRequest } from "./browser";
 import { ApiTransportError, type PublicApiErrorContract } from "./core";
 
 const ERROR_CONTRACT: PublicApiErrorContract = {
@@ -27,6 +27,30 @@ afterEach(() => {
 });
 
 describe("same-origin browser API transport", () => {
+  it("keeps anonymous reads independent of bound visits and session recovery", async () => {
+    const release = bindBrowserSession("2000-01-01T00:00:00Z");
+    const expired = vi.fn();
+    window.addEventListener(AUTH_SESSION_EXPIRED_EVENT, expired);
+    const request = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({ error: { code: "authentication_required" } }, { status: 401 }),
+    );
+    vi.stubGlobal("fetch", request);
+    try {
+      await expect(anonymousBrowserQuery("/api/recipes", {
+        errorContract: ERROR_CONTRACT,
+        signal: new AbortController().signal,
+      })).rejects.toMatchObject({ status: 401, reason: "http" });
+      expect(request).toHaveBeenCalledOnce();
+      const init = request.mock.calls[0][1];
+      expect(init).toMatchObject({ credentials: "omit", method: "GET", cache: "no-store" });
+      expect(Object.fromEntries(new Headers(init?.headers))).toEqual({ accept: "application/json" });
+      expect(expired).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener(AUTH_SESSION_EXPIRED_EVENT, expired);
+      release();
+    }
+  });
+
   it("does not replay a read against a new generation during reset", async () => {
     const release = bindBrowserSession();
     const expired = vi.fn();

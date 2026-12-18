@@ -12,8 +12,13 @@ import { RecipeDetailView } from "./recipe-detail-view";
 
 const mocks = vi.hoisted(() => ({
   fetchCookFollowState: vi.fn(),
+  fetchRecipeSubstitutions: vi.fn(),
   fetchRecipeViewerState: vi.fn(),
   setCookFollowing: vi.fn(),
+}));
+
+vi.mock("./recipe-substitutions-api", () => ({
+  fetchRecipeSubstitutions: mocks.fetchRecipeSubstitutions,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -171,6 +176,7 @@ function renderDetail(
   session: AuthSession = { status: "anonymous" },
   publicPath = `/recipes/${recipe.id}`,
   history: RecipeHistory | null = null,
+  showSwapPreview = false,
 ) {
   return render(
     <AuthSessionProvider initialSession={session}>
@@ -184,6 +190,7 @@ function renderDetail(
         onRequestEdit={vi.fn()}
         publicPath={publicPath}
         recipe={recipe}
+        showSwapPreview={showSwapPreview}
       />
     </AuthSessionProvider>,
   );
@@ -227,8 +234,117 @@ beforeEach(() => {
 });
 
 describe("RecipeDetailView", () => {
+  it("loads swaps once on demand and preserves gathering, tab and focus on close", async () => {
+    const recipe = detail({ id: "cake", title: "Carrot Walnut Snack Cake" });
+    const sugar = recipe.ingredients[0];
+    recipe.ingredients = [
+      { ...sugar, id: "another-line", preparation_notes: "for topping" },
+      sugar,
+      recipe.ingredients[1],
+    ];
+    let resolve!: (value: unknown) => void;
+    mocks.fetchRecipeSubstitutions.mockReturnValueOnce(
+      new Promise((done) => { resolve = done; }),
+    );
+    renderDetail(recipe, undefined, undefined, null, true);
+    const gathered = screen.getByLabelText("Mark Salt as gathered");
+    fireEvent.click(gathered);
+    const trigger = screen.getByRole("button", { name: "Explore swaps" });
+    expect(mocks.fetchRecipeSubstitutions).not.toHaveBeenCalled();
+    fireEvent.click(trigger);
+    const panel = screen.getByRole("dialog", { name: "Explore swaps" });
+    expect(within(panel).getByRole("status")).toHaveTextContent("Loading");
+    expect(within(panel).getByRole("button", { name: "Close swaps" })).toHaveFocus();
+    expect(document.body.style.overflow).toBe("hidden");
+    fireEvent.keyDown(panel, { key: "Escape" });
+    expect(trigger).toHaveFocus();
+    expect(document.body.style.overflow).toBe("");
+    fireEvent.click(trigger);
+    resolve({
+      recipe_version_id: "cake",
+      options: [{
+        recipe_ingredient_id: "sugar-line",
+        kind: "comparison",
+        title: "Less white sugar",
+        description: "For 8 servings, the adaptation uses 140 g of white sugar and pecans.",
+        target_version_id: "pecan-cake",
+      }],
+    });
+    const compare = await screen.findByRole("link", { name: "Compare versions" });
+    expect(compare).toHaveAttribute("href", "/recipes/pecan-cake/compare?base_version_id=cake");
+    const select = screen.getByRole("combobox", { name: "Ingredient" });
+    expect(select).toHaveValue("sugar-line");
+    expect(select).toHaveTextContent("1. White sugar · 140 g, for topping");
+    fireEvent.change(select, { target: { value: "another-line" } });
+    expect(screen.getByText("No example for White sugar")).toBeVisible();
+    expect(compare).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close swaps" }));
+    expect(gathered).toBeChecked();
+    expect(trigger).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "Recipe" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(trigger);
+    expect(screen.getByText("Less white sugar")).toBeVisible();
+    expect(mocks.fetchRecipeSubstitutions).toHaveBeenCalledTimes(1);
+    expect(mocks.fetchRecipeSubstitutions).toHaveBeenCalledWith("cake", expect.any(AbortSignal));
+    expect(mocks.fetchRecipeViewerState).not.toHaveBeenCalled();
+  });
+
+  it("keeps failure and retry inside the panel and never offers to apply guidance", async () => {
+    mocks.fetchRecipeSubstitutions
+      .mockRejectedValueOnce(new Error("private error details"))
+      .mockResolvedValueOnce({
+        recipe_version_id: "carrot-v2",
+        options: [{
+          recipe_ingredient_id: "salt-line",
+          kind: "guidance",
+          title: "Check the instructions",
+          description: "Review the steps by hand.",
+          target_version_id: null,
+        }],
+      });
+    renderDetail(detail(), undefined, undefined, null, true);
+    fireEvent.click(screen.getByRole("button", { name: "Explore swaps" }));
+    const panel = within(screen.getByRole("dialog"));
+    expect(await panel.findByRole("alert")).not.toHaveTextContent("private error");
+    const retry = panel.getByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    expect(await panel.findByText("Review the steps by hand.")).toBeVisible();
+    expect(panel.getByRole("button", { name: "Close swaps" })).toHaveFocus();
+    expect(panel.queryByRole("link")).toBeNull();
+    expect(panel.queryByRole("button", { name: /apply|draft/i })).toBeNull();
+    expect(mocks.fetchRecipeSubstitutions).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts on unmount and treats unknown ingredient rows as unavailable", async () => {
+    mocks.fetchRecipeSubstitutions.mockReturnValueOnce(new Promise(() => {}));
+    const first = renderDetail(detail(), undefined, undefined, null, true);
+    fireEvent.click(screen.getByRole("button", { name: "Explore swaps" }));
+    const signal = mocks.fetchRecipeSubstitutions.mock.calls[0][1];
+    first.unmount();
+    expect(signal.aborted).toBe(true);
+    mocks.fetchRecipeSubstitutions.mockResolvedValueOnce({
+      recipe_version_id: "other",
+      options: [{
+        recipe_ingredient_id: "stale-line",
+        kind: "comparison",
+        title: "Hidden",
+        description: "Inaccessible example",
+        target_version_id: "secret",
+      }],
+    });
+    renderDetail(detail({ id: "other" }), undefined, undefined, null, true);
+    fireEvent.click(screen.getByRole("button", { name: "Explore swaps" }));
+    const panel = within(screen.getByRole("dialog"));
+    expect(await panel.findByText(/no swap examples are available/i)).toBeVisible();
+    expect(panel.queryByRole("link")).toBeNull();
+    expect(panel.queryByText("Hidden")).toBeNull();
+  });
+
   it("keeps anonymous browsing, detail, recipe history, and comparison public", () => {
     const { container } = renderDetail(detail());
+    expect(screen.queryByRole("button", { name: "Explore swaps" })).toBeNull();
+    expect(mocks.fetchRecipeSubstitutions).not.toHaveBeenCalled();
 
     expect(
       screen.getByRole("heading", {

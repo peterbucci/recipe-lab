@@ -54,6 +54,7 @@ export default async function RecipeDetailPage({
       history={history}
       publicPath={exactRecipePath(recipe.id)}
       recipe={recipe}
+      showSwapPreview={process.env.SUBSTITUTION_PREVIEW_ENABLED === "1"}
     />
   );
 }

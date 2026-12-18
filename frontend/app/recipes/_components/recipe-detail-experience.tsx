@@ -28,6 +28,7 @@ interface RecipeDetailExperienceProps {
   history: RecipeHistory | null;
   publicPath: string;
   recipe: RecipeDetail;
+  showSwapPreview?: boolean;
 }
 
 type EditableDraftKind = "adaptation" | "revision";
@@ -79,6 +80,7 @@ export function RecipeDetailExperience({
   history,
   publicPath,
   recipe,
+  showSwapPreview,
 }: RecipeDetailExperienceProps) {
   const { state: authState } = useAuthSession();
   const ownerId =
@@ -95,6 +97,7 @@ export function RecipeDetailExperience({
       ownerId={ownerId}
       publicPath={publicPath}
       recipe={recipe}
+      showSwapPreview={showSwapPreview}
       sourceVersionId={sourceVersionId}
     />
   );
@@ -110,6 +113,7 @@ function RecipeDetailResource({
   ownerId,
   publicPath,
   recipe,
+  showSwapPreview,
   sourceVersionId,
 }: RecipeDetailResourceProps) {
   const [activeDraftStates, setActiveDraftStates] = useState<ActiveDraftStates>({
@@ -443,6 +447,7 @@ function RecipeDetailResource({
             publicPath={publicPath}
             recipe={recipe}
             restoreEditActionFocus={restoreEditActionFocus}
+            showSwapPreview={showSwapPreview}
           />
         </>
       )}

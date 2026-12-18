@@ -91,7 +91,7 @@ This transport is intentionally anonymous. It does not accept or forward the vis
 
 Member-specific state is loaded separately through authenticated browser requests.
 
-### Authenticated browser requests
+### Browser requests
 
 ```text
 React client component
@@ -109,7 +109,7 @@ FastAPI
 PostgreSQL
 ```
 
-Authenticated reads and mutations begin in the browser and use relative `/api/...` requests. The Next.js proxy forwards those requests to FastAPI while keeping authentication same-origin.
+Browser reads and mutations use relative `/api/...` URLs. The Next.js proxy forwards them to FastAPI. Member requests include same-origin cookies. When a visitor first opens **Explore swaps**, the browser uses the same proxy without sending credentials.
 
 The proxy also centralizes browser-facing transport rules such as cookie forwarding, CSRF handling, header filtering, upstream timeouts, and authentication redirect validation.
 

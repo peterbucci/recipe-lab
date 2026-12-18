@@ -13,7 +13,7 @@ Public server-rendered read
   -> server-only frontend transport
   -> FastAPI
 
-Browser/member request
+Browser request
   -> same-origin /api
   -> frontend API proxy
   -> FastAPI
@@ -22,6 +22,8 @@ Browser/member request
 Public server-side requests are anonymous. The server transport does not forward browser session cookies or CSRF credentials.
 
 Browser requests use the same-origin proxy so application cookies remain scoped to the Recipe Lab origin. The proxy validates backend paths, removes untrusted forwarding headers, handles backend cookies safely, and forwards only the network evidence expected by the backend.
+
+The public swap preview omits cookies and CSRF credentials even for signed-in visitors. A failed preview leaves the member session unchanged.
 
 The proxy is still only a transport boundary. Protected backend operations independently resolve the current session, account state, ownership, staff grant, recipe visibility, and operation-specific policy.
 
@@ -257,7 +259,7 @@ visit gets a different account, without the previous account's private drafts.
 
 Tabs share cookies. While a temporary account is mounted, the browser keeps
 its CSRF value in memory and checks for changes before submitting a member
-action or displaying a browser API result. A stale tab keeps local edits
+action or displaying a session-bound result. A stale tab keeps local edits
 visible and offers to open the demo separately. It cannot resume the old
 account by starting another visit.
 

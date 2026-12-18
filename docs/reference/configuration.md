@@ -462,6 +462,14 @@ See [Recommendations](../recommendations.md).
 
 ---
 
+# Recipe detail
+
+## `SUBSTITUTION_PREVIEW_ENABLED`
+
+Set `SUBSTITUTION_PREVIEW_ENABLED=1` on the Next.js server before startup to show **Explore swaps** on current and exact recipe versions. The read-only preview is hidden by default. Any other value or an unset variable hides it on restart. The public [substitutions endpoint](../api-contracts.md#browser-and-server-transports) remains available independently of this setting.
+
+---
+
 # Frontend backend origin
 
 ## `RECIPE_API_URL`
@@ -810,6 +818,7 @@ A setting that is unused by the current product may still be part of a supported
 | [Sandbox entry](#portfolio-sandbox) | `SANDBOX_ENABLED`, `SANDBOX_GENERATION_ID`, `SANDBOX_STARTED_AT`, `SANDBOX_EXPIRES_AT`, `SANDBOX_CONTACT_URL`, `SANDBOX_ENTRY_GLOBAL_LIMIT` |
 | Sandbox supervision     | `SANDBOX_SUPERVISOR_HEARTBEAT_PATH`, `SANDBOX_SUPERVISOR_HEARTBEAT_TTL_SECONDS`                                                                                                                               |
 | Recommendations         | `MEMBER_RECOMMENDATIONS_ENABLED`, `MEMBER_RECOMMENDATION_STRATEGY`, `RECOMMENDATION_COLLECTION_ENABLED`, `RECOMMENDATION_MAX_CANDIDATES`, `RECOMMENDATION_MAX_PROFILE_RECORDS` |
+| [Recipe detail](#recipe-detail) | `SUBSTITUTION_PREVIEW_ENABLED` |
 | Frontend backend origin | `RECIPE_API_URL`, compatibility `NEXT_PUBLIC_API_URL`                                                                                                                                                          |
 | Local Compose DB        | `POSTGRES_IMAGE`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT`                                                                                                                         |
 | Tests                   | `TEST_DATABASE_URL`                                                                                                                                                                                            |

@@ -46,6 +46,7 @@ from app.schemas.recipes import (
     RecipeHistoryEntry,
     RecipeHistoryResponse,
     RecipePageResponse,
+    RecipeSubstitutionOptionsResponse,
 )
 from app.services.recipe_diffs import build_recipe_diff
 from app.services.recipe_responses import (
@@ -56,6 +57,7 @@ from app.services.recipe_responses import (
     recipe_summary_response,
     recipe_version_reference,
 )
+from app.services.recipe_substitutions import public_substitution_options
 
 router = APIRouter(prefix="/recipes")
 
@@ -433,6 +435,32 @@ def recipe_detail(
     )
     session.commit()
     return detail
+
+
+@router.get(
+    "/{recipe_version_id}/substitutions",
+    response_model=RecipeSubstitutionOptionsResponse,
+    responses=DETAIL_ERROR_RESPONSES,
+    summary="Explore published recipe changes and manual guidance",
+    description=(
+        "Returns read-only examples for an exact public version. An empty list means "
+        "no reviewed example is available. No session or draft is required."
+    ),
+)
+def recipe_substitutions(
+    recipe_version_id: UUID,
+    response: Response,
+    session: SessionDependency,
+) -> RecipeSubstitutionOptionsResponse:
+    apply_private_no_store(response)
+    options = public_substitution_options(session, recipe_version_id)
+    if options is None:
+        raise ApiError(
+            status_code=404,
+            code="recipe_not_found",
+            message="The recipe was not found or is not publicly available.",
+        )
+    return RecipeSubstitutionOptionsResponse(recipe_version_id=recipe_version_id, options=options)
 
 
 @router.get(

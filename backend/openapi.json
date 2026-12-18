@@ -6455,6 +6455,82 @@
         "title": "RecipeReportReceipt",
         "type": "object"
       },
+      "RecipeSubstitutionOption": {
+        "properties": {
+          "description": {
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "comparison",
+              "guidance"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "recipe_ingredient_id": {
+            "description": "Exact ingredient row on the source version.",
+            "format": "uuid",
+            "title": "Recipe Ingredient Id",
+            "type": "string"
+          },
+          "target_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Public direct adaptation for comparison, or null for manual guidance.",
+            "title": "Target Version Id"
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipe_ingredient_id",
+          "kind",
+          "title",
+          "description",
+          "target_version_id"
+        ],
+        "title": "RecipeSubstitutionOption",
+        "type": "object"
+      },
+      "RecipeSubstitutionOptionsResponse": {
+        "properties": {
+          "options": {
+            "description": "At most one reviewed example per ingredient occurrence.",
+            "items": {
+              "$ref": "#/components/schemas/RecipeSubstitutionOption"
+            },
+            "maxItems": 2,
+            "title": "Options",
+            "type": "array"
+          },
+          "recipe_version_id": {
+            "format": "uuid",
+            "title": "Recipe Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipe_version_id",
+          "options"
+        ],
+        "title": "RecipeSubstitutionOptionsResponse",
+        "type": "object"
+      },
       "RecipeSummary": {
         "properties": {
           "adaptation_source": {
@@ -14599,6 +14675,86 @@
         "x-recipe-lab-classification": "active_consumer",
         "x-recipe-lab-consumer-evidence": [
           "frontend/features/recipes/shared/interaction-api.ts"
+        ],
+        "x-recipe-lab-external-consumer-status": "unknown_pending",
+        "x-recipe-lab-reachability": "active"
+      }
+    },
+    "/api/recipes/{recipe_version_id}/substitutions": {
+      "get": {
+        "description": "Returns read-only examples for an exact public version. An empty list means no reviewed example is available. No session or draft is required.",
+        "operationId": "recipe_substitutions_api_recipes__recipe_version_id__substitutions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recipe_version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recipe Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeSubstitutionOptionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested recipe does not exist or is not publicly available."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The raw request body exceeds the configured maximum size."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request contains an invalid identifier or query parameter."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A durable account, identity, or network rate limit was exceeded."
+          }
+        },
+        "summary": "Explore published recipe changes and manual guidance",
+        "tags": [
+          "recipes"
+        ],
+        "x-recipe-lab-classification": "active_consumer",
+        "x-recipe-lab-consumer-evidence": [
+          "frontend/features/recipes/detail/recipe-substitutions-api.ts"
         ],
         "x-recipe-lab-external-consumer-status": "unknown_pending",
         "x-recipe-lab-reachability": "active"
