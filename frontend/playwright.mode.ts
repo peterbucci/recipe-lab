@@ -234,6 +234,7 @@ export function createPlaywrightModeConfig(
     },
     projects,
     webServer: {
+      ...(mode === "acceptance" ? { env: { SUBSTITUTION_PREVIEW_ENABLED: "1" } } : {}),
       command:
         environment.PLAYWRIGHT_WEB_SERVER_COMMAND ??
         "npm run dev -- --hostname 127.0.0.1",

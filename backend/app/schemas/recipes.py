@@ -16,6 +16,23 @@ class RecipeSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class RecipeSubstitutionOption(RecipeSchema):
+    recipe_ingredient_id: UUID = Field(description="Exact ingredient row on the source version.")
+    kind: Literal["comparison", "guidance"]
+    title: str = Field(min_length=1, max_length=80)
+    description: str = Field(min_length=1, max_length=320)
+    target_version_id: UUID | None = Field(
+        description="Public direct adaptation for comparison, or null for manual guidance."
+    )
+
+
+class RecipeSubstitutionOptionsResponse(RecipeSchema):
+    recipe_version_id: UUID
+    options: list[RecipeSubstitutionOption] = Field(
+        max_length=2, description="At most one reviewed example per ingredient occurrence."
+    )
+
+
 class RecipeSummary(RecipeSchema):
     id: UUID = Field(description="Exact identifier for this immutable recipe version.")
     recipe_id: UUID = Field(

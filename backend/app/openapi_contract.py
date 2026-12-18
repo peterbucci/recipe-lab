@@ -363,6 +363,11 @@ OPERATION_CONTRACTS: dict[tuple[str, str], OperationContract] = {
         "active_consumer",
         "frontend/features/recipes/detail/recipe-detail-server-api.ts",
     ),
+    ("GET", "/api/recipes/{recipe_version_id}/substitutions"): _operation(
+        "recipe_substitutions_api_recipes__recipe_version_id__substitutions_get",
+        "active_consumer",
+        "frontend/features/recipes/detail/recipe-substitutions-api.ts",
+    ),
     ("PUT", "/api/recipes/{recipe_version_id}/rating"): _operation(
         "rate_recipe_for_current_user_api_recipes__recipe_version_id__rating_put",
         "active_consumer",

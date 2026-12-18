@@ -18,6 +18,7 @@ import { RecipeDetailTabs } from "../shared/recipe-detail-tabs";
 import { RecipeFamilyNavigator } from "../shared/recipe-family-navigator";
 import { RecipeIngredientGatherCheckbox } from "../shared/recipe-ingredient-gather-checkbox";
 import { RecipeInstructionsPanel } from "./recipe-instructions-panel";
+import { RecipeSubstitutionsPanel } from "./recipe-substitutions-panel";
 import {
   RecipeMemberActions,
   type RecipeEditActionState,
@@ -33,6 +34,7 @@ interface RecipeDetailViewProps {
   publicPath: string;
   recipe: RecipeDetail;
   restoreEditActionFocus?: boolean;
+  showSwapPreview?: boolean;
 }
 
 function authorInitial(displayName: string): string {
@@ -47,6 +49,7 @@ export function RecipeDetailView({
   publicPath,
   recipe,
   restoreEditActionFocus = false,
+  showSwapPreview = false,
 }: RecipeDetailViewProps) {
   const firstEdition = history?.editions.find(
     (edition) =>
@@ -205,8 +208,13 @@ export function RecipeDetailView({
               <div className="section-heading section-heading--compact">
                 <div>
                   <h2 id="ingredients-heading">Ingredients</h2>
+                  {showSwapPreview ? <p>{recipe.ingredients.length} items</p> : null}
                 </div>
-                <span>{recipe.ingredients.length} items</span>
+                {showSwapPreview ? (
+                  <RecipeSubstitutionsPanel key={recipe.id} recipe={recipe} />
+                ) : (
+                  <span>{recipe.ingredients.length} items</span>
+                )}
               </div>
               <ul className="ingredient-list">
                 {recipe.ingredients.map((ingredient) => (

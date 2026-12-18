@@ -53,6 +53,7 @@ export default async function CurrentRecipePage({ params }: CurrentRecipePagePro
       history={history}
       publicPath={currentRecipePath(recipe.recipe_id)}
       recipe={recipe}
+      showSwapPreview={process.env.SUBSTITUTION_PREVIEW_ENABLED === "1"}
     />
   );
 }

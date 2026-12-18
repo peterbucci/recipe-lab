@@ -44,6 +44,30 @@ export type BrowserApiRequestOptions =
   | BrowserQueryRequest
   | BrowserMutationRequest;
 
+// A public read sends no credentials, so a failure must not trigger sign-in recovery.
+export function anonymousBrowserQuery(
+  path: string,
+  options: { errorContract: PublicApiErrorContract; signal: AbortSignal },
+): Promise<ApiJsonResponse> {
+  return executeJsonApiRequest(
+    normalizeApiPath(path),
+    {
+      cache: "no-store",
+      credentials: "omit",
+      headers: { Accept: "application/json" },
+      method: "GET",
+      redirect: "error",
+    },
+    {
+      errorContract: options.errorContract,
+      kind: "query",
+      retry: "never",
+      signal: options.signal,
+      timeoutMs: BROWSER_API_TIMEOUT_MS,
+    },
+  );
+}
+
 export async function browserApiRequest(
   path: string,
   options: BrowserApiRequestOptions,

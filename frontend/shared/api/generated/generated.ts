@@ -923,6 +923,26 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/recipes/{recipe_version_id}/substitutions": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Explore published recipe changes and manual guidance
+         * @description Returns read-only examples for an exact public version. An empty list means no reviewed example is available. No session or draft is required.
+         */
+        readonly get: operations["recipe_substitutions_api_recipes__recipe_version_id__substitutions_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/recipes/{recipe_version_id}/view": {
         readonly parameters: {
             readonly query?: never;
@@ -3357,6 +3377,42 @@ export type components = {
              * Format: date-time
              */
             readonly submitted_at: string;
+        };
+        /** RecipeSubstitutionOption */
+        readonly RecipeSubstitutionOption: {
+            /** Description */
+            readonly description: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            readonly kind: "comparison" | "guidance";
+            /**
+             * Recipe Ingredient Id
+             * Format: uuid
+             * @description Exact ingredient row on the source version.
+             */
+            readonly recipe_ingredient_id: string;
+            /**
+             * Target Version Id
+             * @description Public direct adaptation for comparison, or null for manual guidance.
+             */
+            readonly target_version_id: string | null;
+            /** Title */
+            readonly title: string;
+        };
+        /** RecipeSubstitutionOptionsResponse */
+        readonly RecipeSubstitutionOptionsResponse: {
+            /**
+             * Options
+             * @description At most one reviewed example per ingredient occurrence.
+             */
+            readonly options: readonly components["schemas"]["RecipeSubstitutionOption"][];
+            /**
+             * Recipe Version Id
+             * Format: uuid
+             */
+            readonly recipe_version_id: string;
         };
         /** RecipeSummary */
         readonly RecipeSummary: {
@@ -8402,6 +8458,64 @@ export interface operations {
                 };
             };
             /** @description The request contains an invalid identifier, action key, or rating. */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A durable account, identity, or network rate limit was exceeded. */
+            readonly 429: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    readonly recipe_substitutions_api_recipes__recipe_version_id__substitutions_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly recipe_version_id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Successful Response */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["RecipeSubstitutionOptionsResponse"];
+                };
+            };
+            /** @description The requested recipe does not exist or is not publicly available. */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The raw request body exceeds the configured maximum size. */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The request contains an invalid identifier or query parameter. */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;

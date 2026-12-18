@@ -236,6 +236,22 @@ def test_browse_card_engagement_queries_are_bounded(
     assert sum("from recipe_saves" in statement for statement in statements) == 1
 
 
+def test_substitutions_read_only_the_public_pair_or_one_unknown_identity(
+    api_client: TestClient,
+    seeded_api_engine: Engine,
+) -> None:
+    for source, limit in ((CARROT_ROOT_ID, 7), (BANANA_ROOT_ID, 1)):
+        with _read_statement_counter(seeded_api_engine) as statements:
+            response = api_client.get(f"/api/recipes/{source}/substitutions")
+        assert response.status_code == 200
+        assert 1 <= len(statements) <= limit
+        assert all(
+            table not in statement
+            for statement in statements
+            for table in ("recipe_drafts", "user_sessions", "recipe_saves", "recipe_ratings")
+        )
+
+
 def test_featured_recipes_are_global_editorial_public_summaries(
     api_client: TestClient,
 ) -> None:

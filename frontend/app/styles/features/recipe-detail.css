@@ -413,6 +413,116 @@
   margin: 0.25rem 0 0;
   font-size: 0.625rem;
 }
+.recipe-detail .ingredient-panel .section-heading:has(.recipe-swaps__trigger) {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.recipe-swaps__trigger,
+.recipe-swaps header button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 2.5rem;
+  padding-inline: 0.625rem;
+  background: var(--leaf-soft);
+  color: var(--leaf-dark);
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.recipe-swaps__trigger:hover {
+  background: var(--leaf);
+  color: var(--text-on-accent);
+}
+.recipe-swaps__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  justify-content: flex-end;
+  background: #17172b66;
+}
+.recipe-swaps {
+  width: min(100%, 27rem);
+  padding: clamp(1.25rem, 4vw, 2rem);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-card);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+.recipe-swaps header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.recipe-swaps header button {
+  background: var(--surface-control-muted);
+  color: var(--ink);
+}
+.recipe-swaps header button:hover {
+  color: var(--leaf);
+}
+.recipe-swaps h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  letter-spacing: -0.035em;
+}
+.recipe-swaps__recipe {
+  color: var(--muted);
+  margin: 0.25rem 0 1.75rem;
+}
+.recipe-swaps__picker {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.recipe-swaps__picker select {
+  display: block;
+  width: 100%;
+  margin-top: 0.375rem;
+  padding: 0.75rem;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 500;
+}
+.recipe-swaps__result {
+  margin-top: 1.75rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1.5rem;
+}
+.recipe-swaps__result h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1875rem;
+  letter-spacing: -0.025em;
+}
+.recipe-swaps__result .button {
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+@media (max-width: 30rem) {
+  .recipe-swaps__backdrop {
+    align-items: flex-end;
+  }
+  .recipe-swaps {
+    width: 100%;
+    max-height: 95%;
+    min-height: min(26rem, 95%);
+    border-radius: 1rem 1rem 0 0;
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
+  }
+}
 .recipe-detail .ingredient-list li {
   border: 0;
   border-bottom: 1px solid var(--line-subtle);
